@@ -1,0 +1,23 @@
+spring:
+  application:
+    name: healbo
+  datasource:
+    url: jdbc:mysql://localhost:3306/healbo?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+    username: healbo
+    password: healbo_local_only
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
+  data:
+    mongodb:
+      uri: mongodb://localhost:27017/healbo
+server:
+  port: 8080
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
