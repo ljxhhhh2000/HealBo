@@ -1,0 +1,11 @@
+.superpowers/
+.worktrees/
+.idea/
+*.iml
+.vscode/
+target/
+node_modules/
+dist/
+backups/
+.env
+*.log
