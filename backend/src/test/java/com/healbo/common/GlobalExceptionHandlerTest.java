@@ -1,5 +1,6 @@
 package com.healbo.common;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.NoSuchElementException;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -9,7 +10,9 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class GlobalExceptionHandlerTest {
-    private final GlobalExceptionHandler handler = new GlobalExceptionHandler();
+    private final GlobalExceptionHandler handler = new GlobalExceptionHandler(
+        new ApiErrorWriter(new ObjectMapper())
+    );
 
     @Test
     void returnsStableNotFoundContract() {
