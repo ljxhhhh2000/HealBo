@@ -1,0 +1,70 @@
+import { createRouter, createWebHistory } from 'vue-router'
+import { useAuthStore, type CurrentUser } from '../stores/auth'
+import { api } from '../api/http'
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes: [
+    {
+      path: '/login',
+      name: 'login',
+      component: () => import('../views/LoginView.vue'),
+      meta: { public: true, title: '登录' }
+    },
+    {
+      path: '/',
+      component: () => import('../layouts/DesktopShell.vue'),
+      children: [
+        {
+          path: '',
+          name: 'dashboard',
+          component: () => import('../views/DashboardView.vue'),
+          meta: { title: '智能咨询' }
+        },
+        {
+          path: 'admin/departments',
+          name: 'admin-departments',
+          component: () => import('../views/DashboardView.vue'),
+          meta: { title: '科室管理', requiresAdmin: true }
+        },
+        {
+          path: 'admin/doctors',
+          name: 'admin-doctors',
+          component: () => import('../views/DashboardView.vue'),
+          meta: { title: '医生管理', requiresAdmin: true }
+        }
+      ]
+    },
+    { path: '/:pathMatch(.*)*', redirect: '/' }
+  ]
+})
+
+router.beforeEach(async (to) => {
+  if (to.meta.public === true) {
+    return true
+  }
+
+  const auth = useAuthStore()
+  if (!auth.authenticated) {
+    try {
+      auth.user = await api<CurrentUser>('/me')
+      auth.authenticated = true
+    } catch {
+      auth.user = null
+      auth.authenticated = false
+      return { name: 'login', query: { redirect: to.fullPath } }
+    }
+  }
+
+  if (to.meta.requiresAdmin === true && !auth.user?.roles.includes('ADMIN')) {
+    return { name: 'dashboard' }
+  }
+
+  return true
+})
+
+router.afterEach((to) => {
+  document.title = typeof to.meta.title === 'string' ? `${to.meta.title} · Healbo` : 'Healbo'
+})
+
+export default router
