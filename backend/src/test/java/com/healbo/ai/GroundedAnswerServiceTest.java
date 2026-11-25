@@ -48,12 +48,12 @@ class GroundedAnswerServiceTest {
     private final MedicalAssistant assistant = mock(MedicalAssistant.class);
     private final ToolProvider tools = mock(ToolProvider.class);
     private final GroundedAnswerService service = new GroundedAnswerService(
-        retriever, factory
+        retriever, factory, new ModelCallLogger()
     );
 
     @Test
     void refusesToAnswerWithoutApprovedSources() {
-        when(retriever.retrieve("医院几点下班", null)).thenReturn(List.of());
+        when(retriever.retrieve("医院几点下班", null, null)).thenReturn(List.of());
 
         GroundedAnswer answer = service.answer("医院几点下班", null, "c1", null, memoryProvider);
 
@@ -69,7 +69,7 @@ class GroundedAnswerServiceTest {
             segment("门诊时间", 2, "10:2:0", "门诊开放至下午五点。"),
             segment("预约须知", 1, "20:1:0", "请提前预约。")
         );
-        when(retriever.retrieve("几点下班", 7L)).thenReturn(retrieved);
+        when(retriever.retrieve("几点下班", 7L, null)).thenReturn(retrieved);
         when(factory.medicalAssistant(any(), eq(tools), eq(memoryProvider))).thenReturn(assistant);
         when(assistant.answer("几点下班", "c1")).thenReturn("门诊开放至下午五点。[1][2]");
 
@@ -88,12 +88,12 @@ class GroundedAnswerServiceTest {
         assertThat(context.getValue().retrieve(Query.from("几点下班")))
             .extracting(value -> value.textSegment().text())
             .containsExactly("门诊开放至下午五点。", "请提前预约。");
-        verify(retriever, times(1)).retrieve("几点下班", 7L);
+        verify(retriever, times(1)).retrieve("几点下班", 7L, null);
     }
 
     @Test
     void reusesTraceIdAndLogsOnlyRedactedModelCallMetadata() {
-        Logger logger = (Logger) LoggerFactory.getLogger(GroundedAnswerService.class);
+        Logger logger = (Logger) LoggerFactory.getLogger(ModelCallLogger.class);
         Level originalLevel = logger.getLevel();
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
         appender.start();
@@ -101,7 +101,7 @@ class GroundedAnswerServiceTest {
         logger.setLevel(Level.INFO);
         MDC.put("traceId", "known-trace");
         try {
-            when(retriever.retrieve("我的手机是 " + PHONE, null)).thenReturn(List.of(
+            when(retriever.retrieve("我的手机是 " + PHONE, null, null)).thenReturn(List.of(
                 segment("隐私测试资料", 1, "10:1:0", "资料中的手机号 " + PHONE)
             ));
             when(factory.medicalAssistant(any(), any(), any())).thenReturn(assistant);
@@ -112,8 +112,9 @@ class GroundedAnswerServiceTest {
             assertThat(answer.traceId()).isEqualTo("known-trace");
             String log = appender.list.stream().map(ILoggingEvent::getFormattedMessage)
                 .reduce("", (left, right) -> left + right);
+            assertThat(appender.list).hasSize(1);
             assertThat(log)
-                .contains("traceId=known-trace", "operation=CHAT", "outcome=SUCCESS", "sourceCount=1")
+                .contains("event=model_call", "traceId=known-trace", "operation=CHAT", "outcome=SUCCESS", "sourceCount=1")
                 .doesNotContain(PHONE, SENSITIVE_ANSWER, "我的手机是", "隐私测试资料", "资料中的手机号");
         } finally {
             MDC.remove("traceId");
@@ -125,7 +126,7 @@ class GroundedAnswerServiceTest {
 
     @Test
     void modelFailureDoesNotProduceAnUngroundedAnswerOrLeakPromptDetails() {
-        Logger logger = (Logger) LoggerFactory.getLogger(GroundedAnswerService.class);
+        Logger logger = (Logger) LoggerFactory.getLogger(ModelCallLogger.class);
         Level originalLevel = logger.getLevel();
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
         appender.start();
@@ -133,7 +134,7 @@ class GroundedAnswerServiceTest {
         logger.setLevel(Level.INFO);
         try {
             String question = "我的手机是 " + PHONE;
-            when(retriever.retrieve(question, null)).thenReturn(List.of(
+            when(retriever.retrieve(question, null, null)).thenReturn(List.of(
                 segment("有效资料", 1, "10:1:0", "已审核内容")
             ));
             when(factory.medicalAssistant(any(), any(), any())).thenReturn(assistant);
@@ -141,7 +142,8 @@ class GroundedAnswerServiceTest {
                 .thenThrow(new IllegalStateException("provider failed for " + PHONE));
 
             assertThatThrownBy(() -> service.answer(question, null, "c1", null, memoryProvider))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOf(ModelCallException.class)
+                .hasCauseInstanceOf(IllegalStateException.class);
 
             String log = appender.list.stream().map(ILoggingEvent::getFormattedMessage)
                 .reduce("", (left, right) -> left + right);
@@ -157,12 +159,13 @@ class GroundedAnswerServiceTest {
     @Test
     void answerCallProviderRetainsHistoryForSameMemoryIdAcrossServiceCalls() {
         RecordingChatModel model = new RecordingChatModel();
-        GroundedAnswerService realService = new GroundedAnswerService(retriever, new AiServicesFactory(model));
+        GroundedAnswerService realService = new GroundedAnswerService(
+            retriever, new AiServicesFactory(model), new ModelCallLogger());
         Map<Object, MessageWindowChatMemory> memories = new HashMap<>();
         ChatMemoryProvider provider = memoryId -> memories.computeIfAbsent(memoryId,
             id -> MessageWindowChatMemory.builder().id(id).maxMessages(20).build());
-        when(retriever.retrieve("第一问", 7L)).thenReturn(List.of(segment("资料", 1, "1:1:0", "有效资料")));
-        when(retriever.retrieve("第二问", 7L)).thenReturn(List.of(segment("资料", 1, "1:1:0", "有效资料")));
+        when(retriever.retrieve("第一问", 7L, null)).thenReturn(List.of(segment("资料", 1, "1:1:0", "有效资料")));
+        when(retriever.retrieve("第二问", 7L, null)).thenReturn(List.of(segment("资料", 1, "1:1:0", "有效资料")));
 
         realService.answer("第一问", 7L, "same-conversation", null, provider);
         realService.answer("第二问", 7L, "same-conversation", null, provider);

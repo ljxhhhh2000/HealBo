@@ -41,6 +41,7 @@ class AiConfigTest {
         ChatMemoryProvider supplied = memoryId -> null;
         context.withBean(ChatMemoryProvider.class, () -> supplied)
             .withBean(AiServicesFactory.class)
+            .withBean(ModelCallLogger.class)
             .withBean(KnowledgeRetriever.class, () -> mock(KnowledgeRetriever.class))
             .withBean(GroundedAnswerService.class)
             .run(ctx -> {

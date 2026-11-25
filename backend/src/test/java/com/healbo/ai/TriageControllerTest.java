@@ -15,6 +15,7 @@ import com.healbo.conversation.TriageSessionRepository;
 import com.healbo.hospital.DepartmentRepository;
 import com.healbo.identity.CurrentUser;
 import com.healbo.security.AiRateLimiter;
+import com.healbo.support.HandoffTicketService;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -67,7 +68,8 @@ class TriageControllerTest {
                 .principal(authentication())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"symptoms\":\"轻微咳嗽两天\"}"))
-            .andExpect(status().isTooManyRequests());
+            .andExpect(status().isTooManyRequests())
+            .andExpect(jsonPath("$.code").value("RATE_LIMITED"));
 
         verifyNoInteractions(service);
     }
@@ -77,7 +79,8 @@ class TriageControllerTest {
         when(rateLimiter.tryAcquire("synthetic-patient-1")).thenReturn(false);
         TriageAssistant assistant = mock(TriageAssistant.class);
         TriageService emergencyService = new TriageService(new EmergencyRuleEngine(), assistant,
-            mock(DepartmentRepository.class), mock(TriageSessionRepository.class), new SensitiveDataSanitizer());
+            mock(DepartmentRepository.class), mock(TriageSessionRepository.class), new SensitiveDataSanitizer(),
+            mock(ModelCallLogger.class), mock(HandoffTicketService.class));
         MockMvc emergencyMvc = mvc(emergencyService);
 
         emergencyMvc.perform(post("/api/triage/evaluate")

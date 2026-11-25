@@ -30,6 +30,12 @@ public class AiServicesFactory {
             .build();
     }
 
+    public String modelName() {
+        ChatRequestParameters parameters = chatModel.defaultRequestParameters();
+        String modelName = parameters == null ? null : parameters.modelName();
+        return modelName == null || modelName.isBlank() ? "unknown" : modelName;
+    }
+
     @Bean
     public TriageAssistant triageAssistant() {
         TriageAssistant delegate = AiServices.builder(TriageAssistant.class)
@@ -45,9 +51,7 @@ public class AiServicesFactory {
                 两者必须返回空数组 []。
                 """)
             .build();
-        ChatRequestParameters parameters = chatModel.defaultRequestParameters();
-        String modelName = parameters == null ? "unknown" : parameters.modelName();
-        String resolvedModelName = modelName == null || modelName.isBlank() ? "unknown" : modelName;
+        String resolvedModelName = modelName();
         return new TriageAssistant() {
             @Override
             public TriageResult evaluate(String symptoms, String availableDepartments) {

@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.healbo.hospital.Department;
 import com.healbo.hospital.DepartmentRepository;
+import com.healbo.support.HandoffTicket;
+import com.healbo.support.HandoffTicketRepository;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.util.List;
@@ -42,6 +44,9 @@ class KnowledgePersistenceTest {
 
     @Autowired
     EntityManager entityManager;
+
+    @Autowired
+    HandoffTicketRepository handoffTickets;
 
     @Test
     void savesDocumentAndChunk() {
@@ -175,6 +180,27 @@ class KnowledgePersistenceTest {
             "SELECT status FROM handoff_ticket ORDER BY id"
         ).getResultList();
         assertThat(statuses).extracting(Object::toString).containsExactly("OPEN", "RESOLVED");
+    }
+
+    @Test
+    void persistsHandoffTicketEntityAndResolutionState() {
+        HandoffTicket ticket = handoffTickets.save(
+            new HandoffTicket("synthetic-patient", "synthetic-conversation", "MODEL_FAILURE_AFTER_RETRY"));
+        entityManager.flush();
+        entityManager.clear();
+
+        HandoffTicket saved = handoffTickets.findById(ticket.getId()).orElseThrow();
+        assertThat(saved.getStatus()).isEqualTo(HandoffTicket.Status.OPEN);
+        assertThat(saved.getCreatedAt()).isNotNull();
+        assertThat(saved.getResolvedAt()).isNull();
+        saved.resolve();
+        handoffTickets.save(saved);
+        entityManager.flush();
+        entityManager.clear();
+
+        HandoffTicket resolved = handoffTickets.findById(ticket.getId()).orElseThrow();
+        assertThat(resolved.getStatus()).isEqualTo(HandoffTicket.Status.RESOLVED);
+        assertThat(resolved.getResolvedAt()).isNotNull();
     }
 
     @Test

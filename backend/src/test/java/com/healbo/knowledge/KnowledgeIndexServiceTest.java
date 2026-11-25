@@ -5,7 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -16,18 +18,23 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import dev.langchain4j.data.embedding.Embedding;
+import com.healbo.ai.AiProperties;
+import com.healbo.ai.ModelCallLogger;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.model.output.Response;
+import dev.langchain4j.model.output.TokenUsage;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -43,6 +50,9 @@ class KnowledgeIndexServiceTest {
     private final MilvusKnowledgeStore store = mock(MilvusKnowledgeStore.class);
     private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
     private final TransactionStatus transaction = mock(TransactionStatus.class);
+    private final ModelCallLogger modelLogger = mock(ModelCallLogger.class);
+    private final AiProperties properties = new AiProperties(
+        "http://localhost", "offline-key", "offline-chat", "offline-embedding", 2, "localhost", 19530);
     private final KnowledgeDocument document = new KnowledgeDocument(
         "标题", "a.md", "第一段。\n\n第二段。", "admin01", 1
     );
@@ -55,6 +65,11 @@ class KnowledgeIndexServiceTest {
         when(chunks.save(any(KnowledgeChunk.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(model.embed(any(TextSegment.class)))
             .thenReturn(Response.from(Embedding.from(VECTOR)));
+    }
+
+    @AfterEach
+    void clearTrace() {
+        MDC.remove("traceId");
     }
 
     @Test
@@ -73,6 +88,20 @@ class KnowledgeIndexServiceTest {
         assertThat(document.getApprovedAt()).isNull();
         verify(documents, never()).save(any());
         verify(store, never()).upsert(any(), any(), anyMap());
+        verify(modelLogger).log(eq("admin01"), any(), eq("EMBED"), eq("offline-embedding"),
+            eq("healbo-embedding-v1"), anyLong(), eq(false), eq(0), isNull());
+    }
+
+    @Test
+    void logsSuccessfulEmbeddingMetadataWithoutDocumentContent() {
+        MDC.put("traceId", "indexing-trace");
+        when(model.embed(any(TextSegment.class)))
+            .thenReturn(Response.from(Embedding.from(VECTOR), new TokenUsage(9)));
+
+        service().approveAndIndex(1L);
+
+        verify(modelLogger).log(eq("admin01"), eq("indexing-trace"), eq("EMBED"), eq("offline-embedding"),
+            eq("healbo-embedding-v1"), anyLong(), eq(true), eq(0), eq(9));
     }
 
     @Test
@@ -266,6 +295,6 @@ class KnowledgeIndexServiceTest {
     }
 
     private KnowledgeIndexService service() {
-        return new KnowledgeIndexService(documents, chunks, model, store, transactions);
+        return new KnowledgeIndexService(documents, chunks, model, store, transactions, modelLogger, properties);
     }
 }

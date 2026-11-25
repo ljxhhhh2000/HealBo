@@ -108,6 +108,7 @@ public class ApiErrorWriter implements AuthenticationEntryPoint, AccessDeniedHan
             case UNAUTHORIZED -> "UNAUTHORIZED";
             case FORBIDDEN -> "FORBIDDEN";
             case NOT_FOUND -> "NOT_FOUND";
+            case TOO_MANY_REQUESTS -> "RATE_LIMITED";
             case METHOD_NOT_ALLOWED -> "METHOD_NOT_ALLOWED";
             case NOT_ACCEPTABLE -> "NOT_ACCEPTABLE";
             case UNSUPPORTED_MEDIA_TYPE -> "UNSUPPORTED_MEDIA_TYPE";
@@ -122,6 +123,7 @@ public class ApiErrorWriter implements AuthenticationEntryPoint, AccessDeniedHan
         return switch (status) {
             case UNAUTHORIZED -> "Authentication required";
             case FORBIDDEN -> "Access denied";
+            case TOO_MANY_REQUESTS -> "Rate limit exceeded";
             case NOT_FOUND -> "Resource not found";
             case METHOD_NOT_ALLOWED -> "HTTP method is not supported for this endpoint";
             case NOT_ACCEPTABLE -> "Requested response type is not supported";

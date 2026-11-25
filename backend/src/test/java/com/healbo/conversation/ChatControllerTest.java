@@ -17,6 +17,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.healbo.common.ApiErrorWriter;
 import com.healbo.common.GlobalExceptionHandler;
 import com.healbo.identity.CurrentUser;
+import com.healbo.support.HandoffTicketService;
 import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -33,7 +34,8 @@ class ChatControllerTest {
     void rejectsConversationOwnedByAnotherPatient() {
         ConversationRepository conversations = mock(ConversationRepository.class);
         ChatService service = new ChatService(
-            conversations, mock(MessageRepository.class), null, null, null, null, null
+            conversations, mock(MessageRepository.class), null, null, null, null, null,
+            mock(HandoffTicketService.class)
         );
         ConversationDocument conversation = new ConversationDocument();
         ReflectionTestUtils.setField(conversation, "id", "c1");

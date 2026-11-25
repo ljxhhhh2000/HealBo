@@ -10,10 +10,31 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 @ExtendWith(OutputCaptureExtension.class)
 class ModelCallLoggerTest {
     @Test
-    void logsTraceAndOutcomeWithoutPromptResponseOrDirectUserIdentifier(CapturedOutput output) {
-        new ModelCallLogger().log("patient-private-id", "trace-1", "CHAT", 12, true, 2);
+    void logsTraceModelAndOutcomeWithoutPromptResponseOrDirectUserIdentifier(CapturedOutput output) {
+        new ModelCallLogger().log("patient-private-id", "trace-1", "CHAT", "offline-model",
+            "healbo-grounded-v1", 12, true, 2, 34);
 
-        assertThat(output).contains("traceId=trace-1", "operation=CHAT", "latencyMs=12", "outcome=SUCCESS");
+        assertThat(output).contains("event=model_call", "traceId=trace-1", "operation=CHAT",
+            "modelName=offline-model", "promptVersion=healbo-grounded-v1", "latencyMs=12",
+            "sourceCount=2", "tokenUsage=34", "outcome=SUCCESS");
         assertThat(output).doesNotContain("patient-private-id", "raw question", "raw answer");
+        assertThat(output).doesNotContain("apiKey", "api-key", "secret");
+    }
+
+    @Test
+    void requestLogIsClearlyTypedAndDoesNotDuplicateModelCallCounts(CapturedOutput output) {
+        new ModelCallLogger().logRequest("patient-private-id", "trace-2", "CHAT", 8, "SUCCESS");
+
+        assertThat(output).contains("event=chat_request", "traceId=trace-2", "outcome=SUCCESS");
+        assertThat(output).doesNotContain("event=model_call", "sourceCount=", "patient-private-id");
+    }
+
+    @Test
+    void hashesUserIdAndNeutralizesLogFieldInjection(CapturedOutput output) {
+        new ModelCallLogger().log("patient-private-id", "trace\nraw question", "CHAT",
+            "model\nraw answer", "v1", 1, false, 0, null);
+
+        assertThat(output).doesNotContain("patient-private-id", "raw question", "raw answer");
+        assertThat(output).contains("userIdHash=", "traceId=trace_raw_question", "modelName=model_raw_answer");
     }
 }

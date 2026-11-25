@@ -28,6 +28,12 @@ import org.junit.jupiter.api.Test;
 
 class AiServicesFactoryTest {
     @Test
+    void exposesConfiguredChatModelNameForRedactedLogging() {
+        assertThat(new AiServicesFactory(new TriageRecordingChatModel()).modelName())
+            .isEqualTo("offline-triage-model");
+    }
+
+    @Test
     void buildsOfflineAssistantWithSafetyPromptRetrievedContextToolsAndMemory() {
         RecordingChatModel model = new RecordingChatModel();
         ToolProvider tools = mock(ToolProvider.class);

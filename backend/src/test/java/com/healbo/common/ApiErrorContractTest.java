@@ -18,6 +18,7 @@ import com.healbo.identity.UserRepository;
 import com.healbo.knowledge.KnowledgeChunkRepository;
 import com.healbo.knowledge.KnowledgeDocumentRepository;
 import com.healbo.knowledge.KnowledgeIndexService;
+import com.healbo.support.HandoffTicketRepository;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
@@ -89,6 +90,9 @@ class ApiErrorContractTest {
 
     @MockitoBean
     private TriageSessionRepository triageSessions;
+
+    @MockitoBean
+    private HandoffTicketRepository handoffTickets;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 

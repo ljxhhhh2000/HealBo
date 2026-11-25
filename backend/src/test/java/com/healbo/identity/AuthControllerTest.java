@@ -9,6 +9,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.healbo.support.HandoffTicket;
+import com.healbo.support.HandoffTicketRepository;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpSession;
 import java.net.CookieManager;
@@ -75,6 +77,9 @@ class AuthControllerTest {
     UserRepository users;
 
     @Autowired
+    HandoffTicketRepository handoffTickets;
+
+    @Autowired
     ObjectMapper objectMapper;
 
     @LocalServerPort
@@ -83,6 +88,7 @@ class AuthControllerTest {
     @BeforeEach
     void clearUsers() {
         users.deleteAll();
+        handoffTickets.deleteAll();
     }
 
     @Test
@@ -266,6 +272,44 @@ class AuthControllerTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.username").value(ADMIN_USERNAME))
             .andExpect(jsonPath("$.roles[0]").value("ADMIN"));
+    }
+
+    @Test
+    void patientCannotListOrResolveHandoffTickets() throws Exception {
+        HandoffTicket ticket = handoffTickets.save(
+            new HandoffTicket("synthetic-patient", "synthetic-conversation", "EXPLICIT_STAFF_REQUEST"));
+        saveUser("patient", "Patient@123", Set.of("PATIENT"));
+        AuthenticatedSession authenticated = login("patient", "Patient@123", null);
+
+        mvc.perform(get("/api/admin/handoff-tickets").session(authenticated.session())
+                .cookie(authenticated.csrf().cookie()).header("X-XSRF-TOKEN", authenticated.csrf().token()))
+            .andExpect(status().isForbidden());
+        mvc.perform(post("/api/admin/handoff-tickets/" + ticket.getId() + "/resolve")
+                .session(authenticated.session()).cookie(authenticated.csrf().cookie())
+                .header("X-XSRF-TOKEN", authenticated.csrf().token()))
+            .andExpect(status().isForbidden());
+        assertThat(handoffTickets.findById(ticket.getId()).orElseThrow().getStatus())
+            .isEqualTo(HandoffTicket.Status.OPEN);
+    }
+
+    @Test
+    void adminCanListAndResolveHandoffTicket() throws Exception {
+        HandoffTicket ticket = handoffTickets.save(
+            new HandoffTicket("synthetic-patient", "synthetic-conversation", "EXPLICIT_STAFF_REQUEST"));
+        saveUser("admin", "Admin@123", Set.of("ADMIN"));
+        AuthenticatedSession authenticated = login("admin", "Admin@123", null);
+
+        mvc.perform(get("/api/admin/handoff-tickets").session(authenticated.session())
+                .cookie(authenticated.csrf().cookie()).header("X-XSRF-TOKEN", authenticated.csrf().token()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[0].id").value(ticket.getId()))
+            .andExpect(jsonPath("$[0].status").value("OPEN"));
+        mvc.perform(post("/api/admin/handoff-tickets/" + ticket.getId() + "/resolve")
+                .session(authenticated.session()).cookie(authenticated.csrf().cookie())
+                .header("X-XSRF-TOKEN", authenticated.csrf().token()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("RESOLVED"))
+            .andExpect(jsonPath("$.resolvedAt").isNotEmpty());
     }
 
     @Test

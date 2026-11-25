@@ -7,27 +7,25 @@ import dev.langchain4j.rag.content.Content;
 import dev.langchain4j.rag.content.retriever.ContentRetriever;
 import dev.langchain4j.service.tool.ToolProvider;
 import java.util.List;
-import java.util.UUID;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.slf4j.MDC;
 import org.springframework.stereotype.Service;
 
 @Service
 public class GroundedAnswerService {
-    private static final Logger logger = LoggerFactory.getLogger(GroundedAnswerService.class);
     private static final String PROMPT_VERSION = "healbo-grounded-v1";
     private static final String NO_SOURCES_ANSWER = "没有找到可靠资料，无法回答该问题。";
 
     private final KnowledgeRetriever retriever;
     private final AiServicesFactory factory;
+    private final ModelCallLogger modelLogger;
 
     public GroundedAnswerService(
             KnowledgeRetriever retriever,
-            AiServicesFactory factory
+            AiServicesFactory factory,
+            ModelCallLogger modelLogger
     ) {
         this.retriever = retriever;
         this.factory = factory;
+        this.modelLogger = modelLogger;
     }
 
     public GroundedAnswer answer(
@@ -37,8 +35,19 @@ public class GroundedAnswerService {
             ToolProvider toolProvider,
             ChatMemoryProvider chatMemoryProvider
     ) {
-        String traceId = currentTraceId();
-        List<TextSegment> retrieved = retriever.retrieve(question, departmentId);
+        return answer(question, departmentId, memoryId, toolProvider, chatMemoryProvider, null);
+    }
+
+    public GroundedAnswer answer(
+            String question,
+            Long departmentId,
+            Object memoryId,
+            ToolProvider toolProvider,
+            ChatMemoryProvider chatMemoryProvider,
+            String userId
+    ) {
+        String traceId = TraceUtils.currentTraceId();
+        List<TextSegment> retrieved = retriever.retrieve(question, departmentId, userId);
         if (retrieved.isEmpty()) {
             return new GroundedAnswer(NO_SOURCES_ANSWER, List.of(), traceId);
         }
@@ -49,11 +58,13 @@ public class GroundedAnswerService {
         long startedAt = System.nanoTime();
         try {
             String answer = assistant.answer(question, memoryId);
-            logModelCall(traceId, retrieved.size(), startedAt, "SUCCESS");
+            modelLogger.log(userId, traceId, "CHAT", factory.modelName(), PROMPT_VERSION,
+                elapsedMs(startedAt), true, retrieved.size(), null);
             return new GroundedAnswer(answer, sources(retrieved), traceId);
         } catch (RuntimeException exception) {
-            logModelCall(traceId, retrieved.size(), startedAt, "FAILURE");
-            throw exception;
+            modelLogger.log(userId, traceId, "CHAT", factory.modelName(), PROMPT_VERSION,
+                elapsedMs(startedAt), false, retrieved.size(), null);
+            throw new ModelCallException("Grounded model call failed", exception);
         }
     }
 
@@ -65,14 +76,7 @@ public class GroundedAnswerService {
         )).toList();
     }
 
-    private static String currentTraceId() {
-        String traceId = MDC.get("traceId");
-        return traceId == null || traceId.isBlank() ? UUID.randomUUID().toString() : traceId;
-    }
-
-    private static void logModelCall(String traceId, int sourceCount, long startedAt, String outcome) {
-        long latencyMs = (System.nanoTime() - startedAt) / 1_000_000;
-        logger.info("model_call traceId={} operation=CHAT promptVersion={} sourceCount={} latencyMs={} outcome={}",
-            traceId, PROMPT_VERSION, sourceCount, latencyMs, outcome);
+    private static long elapsedMs(long startedAt) {
+        return (System.nanoTime() - startedAt) / 1_000_000;
     }
 }

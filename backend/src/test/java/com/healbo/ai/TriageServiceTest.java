@@ -3,6 +3,11 @@ package com.healbo.ai;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -12,24 +17,38 @@ import com.healbo.conversation.TriageSessionDocument;
 import com.healbo.conversation.TriageSessionRepository;
 import com.healbo.hospital.Department;
 import com.healbo.hospital.DepartmentRepository;
+import com.healbo.support.HandoffTicketService;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
+import org.slf4j.MDC;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
+@ExtendWith(OutputCaptureExtension.class)
 class TriageServiceTest {
     private static final String PHONE = "13800138000";
     private static final String PATIENT_ID = "synthetic-patient-1";
 
     private final DepartmentRepository departments = mock(DepartmentRepository.class);
     private final TriageSessionRepository sessions = mock(TriageSessionRepository.class);
+    private final ModelCallLogger modelLogger = mock(ModelCallLogger.class);
+    private final HandoffTicketService handoffTickets = mock(HandoffTicketService.class);
+
+    @AfterEach
+    void clearTrace() {
+        MDC.remove("traceId");
+    }
 
     @Test
     void emergencyRulePreventsModelCall() {
@@ -82,6 +101,18 @@ class TriageServiceTest {
             "检测到可能危及生命的症状，请立即拨打 120 或前往急诊，不要继续自助挂号。");
         verifyNoInteractions(assistant, departments);
         verify(sessions).save(any(TriageSessionDocument.class));
+    }
+
+    @Test
+    void persistenceFailureLogDoesNotLeakSymptomsIdentifiersOrCredentials(CapturedOutput output) {
+        when(sessions.save(any(TriageSessionDocument.class)))
+            .thenThrow(new IllegalStateException("storage failed for " + PHONE + " apiKey=offline-secret"));
+        TriageService service = service(new EmergencyRuleEngine(), mock(TriageAssistant.class), new SensitiveDataSanitizer());
+
+        TriageResult result = service.evaluate("我胸痛并且呼吸困难，手机是 " + PHONE, null, PATIENT_ID);
+
+        assertThat(result.requiresEmergencyCare()).isTrue();
+        assertThat(output).doesNotContain(PHONE, "offline-secret", "storage failed for");
     }
 
     @Test
@@ -350,6 +381,67 @@ class TriageServiceTest {
     }
 
     @Test
+    void lowConfidenceWithHumanHelpRequestCreatesHandoffTicket() {
+        TriageAssistant assistant = resultAssistant(result(List.of(1L), "ROUTINE", 0.4, false));
+        stubDepartment(1L, "呼吸内科");
+
+        service(new EmergencyRuleEngine(), assistant, new SensitiveDataSanitizer())
+            .evaluate("轻微咳嗽，请帮我联系人工客服", 7L, PATIENT_ID);
+
+        verify(handoffTickets).create(PATIENT_ID, "7", "LOW_CONFIDENCE_HUMAN_HELP");
+    }
+
+    @Test
+    void explicitHumanHelpRequestCreatesTicketEvenWithConfidentTriage() {
+        TriageAssistant assistant = resultAssistant(result(List.of(1L), "ROUTINE", 0.9, false));
+        stubDepartment(1L, "呼吸内科");
+
+        service(new EmergencyRuleEngine(), assistant, new SensitiveDataSanitizer())
+            .evaluate("I need to speak with human staff", null, PATIENT_ID);
+
+        verify(handoffTickets).create(PATIENT_ID, null, "EXPLICIT_STAFF_REQUEST");
+    }
+
+    @Test
+    void ordinaryLowConfidenceTriageDoesNotCreateTicket() {
+        TriageAssistant assistant = resultAssistant(result(List.of(1L), "ROUTINE", 0.4, false));
+        stubDepartment(1L, "呼吸内科");
+
+        service(new EmergencyRuleEngine(), assistant, new SensitiveDataSanitizer())
+            .evaluate("轻微咳嗽两天", null, PATIENT_ID);
+
+        verifyNoInteractions(handoffTickets);
+    }
+
+    @Test
+    void logsOneRedactedTriageModelCallWithTraceAndModelMetadata() {
+        MDC.put("traceId", "triage-trace");
+        TriageAssistant assistant = resultAssistant(result(List.of(1L), "ROUTINE", 0.9, false));
+        stubDepartment(1L, "呼吸内科");
+
+        service(new EmergencyRuleEngine(), assistant, new SensitiveDataSanitizer())
+            .evaluate("咳嗽两天，我的手机是 " + PHONE, 7L, PATIENT_ID);
+
+        verify(modelLogger).log(eq(PATIENT_ID), eq("triage-trace"), eq("TRIAGE"),
+            eq("offline-triage-model"), eq("healbo-triage-v1"), anyLong(), eq(true), eq(0), isNull());
+    }
+
+    @Test
+    void logsTriageModelFailureWithoutRawSymptoms() {
+        TriageAssistant assistant = mock(TriageAssistant.class);
+        when(assistant.modelName()).thenReturn("offline-triage-model");
+        when(assistant.evaluate(any(), any())).thenThrow(new IllegalStateException("provider failed for " + PHONE));
+
+        assertThatThrownBy(() -> service(new EmergencyRuleEngine(), assistant, new SensitiveDataSanitizer())
+            .evaluate("咳嗽两天，我的手机是 " + PHONE, null, PATIENT_ID))
+            .isInstanceOf(ModelCallException.class);
+
+        verify(modelLogger).log(eq(PATIENT_ID), any(), eq("TRIAGE"), eq("offline-triage-model"),
+            eq("healbo-triage-v1"), anyLong(), eq(false), eq(0), isNull());
+        verifyNoInteractions(handoffTickets);
+    }
+
+    @Test
     void blankSymptomsAreRejectedBeforeAnyModelOrPersistenceWork() {
         TriageAssistant assistant = mock(TriageAssistant.class);
         TriageService service = service(new EmergencyRuleEngine(), assistant, new SensitiveDataSanitizer());
@@ -407,7 +499,7 @@ class TriageServiceTest {
             TriageAssistant assistant,
             SensitiveDataSanitizer sanitizer
     ) {
-        return new TriageService(rules, assistant, departments, sessions, sanitizer);
+        return new TriageService(rules, assistant, departments, sessions, sanitizer, modelLogger, handoffTickets);
     }
 
     private TriageSessionDocument savedSession() {

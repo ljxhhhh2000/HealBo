@@ -10,6 +10,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.healbo.ai.AiProperties;
+import com.healbo.ai.ModelCallLogger;
 import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.embedding.EmbeddingModel;
@@ -75,6 +77,12 @@ class KnowledgeIndexServiceIntegrationTest {
 
     @MockitoBean
     private MilvusKnowledgeStore store;
+
+    @MockitoBean
+    private ModelCallLogger modelLogger;
+
+    @MockitoBean
+    private AiProperties properties;
 
     @BeforeEach
     void setUp() {

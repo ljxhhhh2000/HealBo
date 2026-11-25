@@ -1,8 +1,14 @@
 package com.healbo.knowledge;
 
+import com.healbo.ai.AiProperties;
+import com.healbo.ai.ModelCallLogger;
+import com.healbo.ai.TraceUtils;
 import dev.langchain4j.data.document.Metadata;
+import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.embedding.EmbeddingModel;
+import dev.langchain4j.model.output.Response;
+import dev.langchain4j.model.output.TokenUsage;
 import dev.langchain4j.rag.content.Content;
 import dev.langchain4j.rag.content.retriever.ContentRetriever;
 import dev.langchain4j.rag.query.Query;
@@ -19,31 +25,54 @@ import org.springframework.stereotype.Service;
 @Service
 public class KnowledgeRetriever implements ContentRetriever {
     private static final int TOP_K = 5;
+    private static final String PROMPT_VERSION = "healbo-embedding-v1";
 
     private final EmbeddingModel model;
     private final MilvusKnowledgeStore store;
     private final KnowledgeChunkRepository chunks;
     private final KnowledgeDocumentRepository documents;
+    private final ModelCallLogger modelLogger;
+    private final AiProperties properties;
 
     public KnowledgeRetriever(
             EmbeddingModel model,
             @Lazy MilvusKnowledgeStore store,
             KnowledgeChunkRepository chunks,
-            KnowledgeDocumentRepository documents
+            KnowledgeDocumentRepository documents,
+            ModelCallLogger modelLogger,
+            AiProperties properties
     ) {
         this.model = model;
         this.store = store;
         this.chunks = chunks;
         this.documents = documents;
+        this.modelLogger = modelLogger;
+        this.properties = properties;
     }
 
     public List<TextSegment> retrieve(String question) {
-        return retrieve(question, null);
+        return retrieve(question, null, null);
     }
 
     public List<TextSegment> retrieve(String question, Long departmentId) {
+        return retrieve(question, departmentId, null);
+    }
+
+    public List<TextSegment> retrieve(String question, Long departmentId, String userId) {
         Objects.requireNonNull(question, "question");
-        float[] vector = model.embed(question).content().vector();
+        String traceId = TraceUtils.currentTraceId();
+        long startedAt = System.nanoTime();
+        Response<Embedding> response;
+        try {
+            response = model.embed(question);
+        } catch (RuntimeException exception) {
+            modelLogger.log(userId, traceId, "EMBED", properties.embeddingModel(), PROMPT_VERSION,
+                elapsedMs(startedAt), false, 0, null);
+            throw exception;
+        }
+        modelLogger.log(userId, traceId, "EMBED", properties.embeddingModel(), PROMPT_VERSION,
+            elapsedMs(startedAt), true, 0, tokenUsage(response));
+        float[] vector = response.content().vector();
         List<MilvusKnowledgeStore.VectorMatch> matches = store.search(vector, TOP_K, departmentId);
         if (matches.isEmpty()) {
             return List.of();
@@ -84,6 +113,15 @@ public class KnowledgeRetriever implements ContentRetriever {
             segments.add(TextSegment.from(chunk.getContent(), Metadata.from(metadata)));
         }
         return List.copyOf(segments);
+    }
+
+    private static Integer tokenUsage(Response<Embedding> response) {
+        TokenUsage usage = response == null ? null : response.tokenUsage();
+        return usage == null ? null : usage.totalTokenCount();
+    }
+
+    private static long elapsedMs(long startedAt) {
+        return (System.nanoTime() - startedAt) / 1_000_000;
     }
 
     @Override

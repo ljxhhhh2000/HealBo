@@ -2,6 +2,8 @@ package com.healbo.knowledge;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.healbo.ai.AiProperties;
+import com.healbo.ai.ModelCallLogger;
 import com.healbo.hospital.Department;
 import com.healbo.hospital.DepartmentRepository;
 import dev.langchain4j.data.embedding.Embedding;
@@ -30,6 +32,10 @@ class KnowledgeDepartmentRetrievalIT {
     private static final String MILVUS_HOST = System.getenv().getOrDefault("MILVUS_HOST", "localhost");
     private static final int MILVUS_PORT = Integer.parseInt(System.getenv().getOrDefault("MILVUS_PORT", "19530"));
     private static final int DIMENSION = 3;
+    private static final AiProperties AI_PROPERTIES = new AiProperties(
+        "http://localhost", "offline-key", "offline-chat", "offline-embedding", DIMENSION,
+        MILVUS_HOST, MILVUS_PORT);
+    private static final ModelCallLogger MODEL_LOGGER = new ModelCallLogger();
 
     @Container
     static MySQLContainer<?> mysql = new MySQLContainer<>("mysql:8.4");
@@ -87,11 +93,12 @@ class KnowledgeDepartmentRetrievalIT {
         collectionName = "task4_department_it_" + UUID.randomUUID().toString().replace("-", "");
         store = new MilvusKnowledgeStore(MILVUS_HOST, MILVUS_PORT, collectionName, DIMENSION);
         KnowledgeIndexService indexService = new KnowledgeIndexService(
-            documents, chunks, new DeterministicEmbeddingModel(), store, transactions);
+            documents, chunks, new DeterministicEmbeddingModel(), store, transactions,
+            MODEL_LOGGER, AI_PROPERTIES);
         indexService.approveAndIndex(documentA.getId());
         indexService.approveAndIndex(documentB.getId());
         KnowledgeRetriever retriever = new KnowledgeRetriever(
-            new DeterministicEmbeddingModel(), store, chunks, documents);
+            new DeterministicEmbeddingModel(), store, chunks, documents, MODEL_LOGGER, AI_PROPERTIES);
 
         List<TextSegment> filtered = retriever.retrieve("科室资料", departmentA.getId());
         assertThat(filtered).singleElement().satisfies(segment -> {

@@ -5,6 +5,8 @@ import com.healbo.conversation.TriageSessionRepository;
 import com.healbo.hospital.Department;
 import com.healbo.hospital.DepartmentRepository;
 import com.healbo.identity.CurrentUser;
+import com.healbo.support.HandoffTicketService;
+import com.healbo.support.StaffHelpRequestDetector;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -23,6 +25,9 @@ import org.springframework.web.server.ResponseStatusException;
 public class TriageService {
     private static final Logger logger = LoggerFactory.getLogger(TriageService.class);
     private static final double MINIMUM_CONFIDENCE = 0.55;
+    private static final String PROMPT_VERSION = "healbo-triage-v1";
+    private static final String LOW_CONFIDENCE_HUMAN_HELP = "LOW_CONFIDENCE_HUMAN_HELP";
+    private static final String EXPLICIT_STAFF_REQUEST = "EXPLICIT_STAFF_REQUEST";
     private static final String EMERGENCY_SUMMARY = "[紧急症状，原文未保存]";
     private static final String CONSERVATIVE_GUIDANCE =
         "目前无法确定唯一挂号科室，请补充主要不适、持续时间和严重程度，并尽快线下咨询医生。";
@@ -42,19 +47,25 @@ public class TriageService {
     private final DepartmentRepository departments;
     private final TriageSessionRepository sessions;
     private final SensitiveDataSanitizer sanitizer;
+    private final ModelCallLogger modelLogger;
+    private final HandoffTicketService handoffTickets;
 
     public TriageService(
             EmergencyRuleEngine rules,
             TriageAssistant assistant,
             DepartmentRepository departments,
             TriageSessionRepository sessions,
-            SensitiveDataSanitizer sanitizer
+            SensitiveDataSanitizer sanitizer,
+            ModelCallLogger modelLogger,
+            HandoffTicketService handoffTickets
     ) {
         this.rules = rules;
         this.assistant = assistant;
         this.departments = departments;
         this.sessions = sessions;
         this.sanitizer = sanitizer;
+        this.modelLogger = modelLogger;
+        this.handoffTickets = handoffTickets;
     }
 
     public TriageResult evaluate(String symptoms, Long conversationId) {
@@ -66,10 +77,14 @@ public class TriageService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Symptoms are required");
         }
 
+        String traceId = TraceUtils.currentTraceId();
         EmergencyRule emergency = rules.evaluate(symptoms);
         if (emergency.emergency()) {
+            if (StaffHelpRequestDetector.requestsStaffHelp(symptoms)) {
+                createHandoffBestEffort(patientId, conversationId, EXPLICIT_STAFF_REQUEST, traceId);
+            }
             TriageResult result = emergencyResult(emergency.message(), 1.0);
-            persistBestEffort(patientId, conversationId, EMERGENCY_SUMMARY, result, "not-called");
+            persistBestEffort(patientId, conversationId, EMERGENCY_SUMMARY, result, "not-called", traceId);
             return result;
         }
 
@@ -81,10 +96,26 @@ public class TriageService {
         String prompt = "你是 Healbo 科室分诊助手。仅根据症状和可用科室提供挂号建议，"
             + "不做诊断、处方或个体化检查建议。信息不足时降低置信度并列出缺失信息。\n"
             + "可用科室：\n" + availableDepartments + "\n症状：" + sanitized;
-        TriageResult result = normalize(assistant.evaluate(prompt, availableDepartments));
         String resolvedModelName = modelName();
+        long startedAt = System.nanoTime();
+        TriageResult raw;
+        try {
+            raw = assistant.evaluate(prompt, availableDepartments);
+        } catch (RuntimeException exception) {
+            modelLogger.log(patientId, traceId, "TRIAGE", resolvedModelName, PROMPT_VERSION,
+                elapsedMs(startedAt), false, 0, null);
+            throw new ModelCallException("Triage model call failed", exception);
+        }
+        modelLogger.log(patientId, traceId, "TRIAGE", resolvedModelName, PROMPT_VERSION,
+            elapsedMs(startedAt), true, 0, null);
+        TriageResult result = normalize(raw);
+        if (StaffHelpRequestDetector.requestsStaffHelp(sanitized)) {
+            String reason = result.confidence() < MINIMUM_CONFIDENCE
+                ? LOW_CONFIDENCE_HUMAN_HELP : EXPLICIT_STAFF_REQUEST;
+            createHandoffBestEffort(patientId, conversationId, reason, traceId);
+        }
         if (result.requiresEmergencyCare()) {
-            persistBestEffort(patientId, conversationId, sanitized, result, resolvedModelName);
+            persistBestEffort(patientId, conversationId, sanitized, result, resolvedModelName, traceId);
         } else {
             persist(patientId, conversationId, sanitized, result, resolvedModelName);
         }
@@ -179,17 +210,31 @@ public class TriageService {
             .collect(Collectors.joining("\n", "- ", ""));
     }
 
+    private void createHandoffBestEffort(
+            String patientId,
+            Long conversationId,
+            String reason,
+            String traceId
+    ) {
+        try {
+            handoffTickets.create(patientId, conversationId == null ? null : conversationId.toString(), reason);
+        } catch (RuntimeException exception) {
+            logger.warn("handoff_ticket_failed traceId={} operation=TRIAGE", safeTrace(traceId));
+        }
+    }
+
     private void persistBestEffort(
             String patientId,
             Long conversationId,
             String sanitizedSummary,
             TriageResult result,
-            String modelName
+            String modelName,
+            String traceId
     ) {
         try {
             persist(patientId, conversationId, sanitizedSummary, result, modelName);
         } catch (RuntimeException exception) {
-            logger.warn("Could not persist emergency triage session; returning emergency guidance", exception);
+            logger.warn("event=triage_persist_failed traceId={} operation=TRIAGE", safeTrace(traceId));
         }
     }
 
@@ -207,6 +252,14 @@ public class TriageService {
     private String modelName() {
         String modelName = assistant.modelName();
         return modelName == null || modelName.isBlank() ? "unknown" : modelName;
+    }
+
+    private static String safeTrace(String traceId) {
+        return traceId == null ? "unknown" : traceId.replaceAll("[^A-Za-z0-9._:-]", "_");
+    }
+
+    private static long elapsedMs(long startedAt) {
+        return (System.nanoTime() - startedAt) / 1_000_000;
     }
 
     private static double clampConfidence(double confidence) {

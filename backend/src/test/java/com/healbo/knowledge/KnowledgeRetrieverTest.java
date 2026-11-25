@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyIterable;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
@@ -12,9 +13,12 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import dev.langchain4j.data.embedding.Embedding;
+import com.healbo.ai.AiProperties;
+import com.healbo.ai.ModelCallLogger;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.model.output.Response;
+import dev.langchain4j.model.output.TokenUsage;
 import dev.langchain4j.rag.content.Content;
 import dev.langchain4j.rag.content.retriever.ContentRetriever;
 import dev.langchain4j.rag.query.Query;
@@ -22,8 +26,10 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.slf4j.MDC;
 import org.springframework.test.util.ReflectionTestUtils;
 
 class KnowledgeRetrieverTest {
@@ -33,7 +39,39 @@ class KnowledgeRetrieverTest {
     private final MilvusKnowledgeStore store = mock(MilvusKnowledgeStore.class);
     private final KnowledgeChunkRepository chunks = mock(KnowledgeChunkRepository.class);
     private final KnowledgeDocumentRepository documents = mock(KnowledgeDocumentRepository.class);
-    private final KnowledgeRetriever retriever = new KnowledgeRetriever(model, store, chunks, documents);
+    private final ModelCallLogger modelLogger = mock(ModelCallLogger.class);
+    private final AiProperties properties = new AiProperties(
+        "http://localhost", "offline-key", "offline-chat", "offline-embedding", 2, "localhost", 19530);
+    private final KnowledgeRetriever retriever = new KnowledgeRetriever(
+        model, store, chunks, documents, modelLogger, properties);
+
+    @AfterEach
+    void clearTrace() {
+        MDC.remove("traceId");
+    }
+
+    @Test
+    void logsOneEmbeddingCallWithTraceModelAndTokenUsage() {
+        MDC.put("traceId", "embedding-trace");
+        when(model.embed("问题")).thenReturn(Response.from(Embedding.from(VECTOR), new TokenUsage(5)));
+        when(store.search(any(float[].class), eq(5), isNull())).thenReturn(List.of());
+
+        retriever.retrieve("问题", null, "synthetic-patient");
+
+        verify(modelLogger).log(eq("synthetic-patient"), eq("embedding-trace"), eq("EMBED"), eq("offline-embedding"),
+            eq("healbo-embedding-v1"), anyLong(), eq(true), eq(0), eq(5));
+    }
+
+    @Test
+    void logsEmbeddingFailureWithoutRawQueryOrProviderMessage() {
+        when(model.embed("raw private question")).thenThrow(new IllegalStateException("provider failed"));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> retriever.retrieve("raw private question"))
+            .isInstanceOf(IllegalStateException.class);
+
+        verify(modelLogger).log(isNull(), any(), eq("EMBED"), eq("offline-embedding"),
+            eq("healbo-embedding-v1"), anyLong(), eq(false), eq(0), isNull());
+    }
 
     @Test
     void returnsEmptyWhenMilvusHasNoMatches() {

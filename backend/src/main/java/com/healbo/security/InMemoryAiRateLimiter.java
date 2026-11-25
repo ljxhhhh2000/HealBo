@@ -20,6 +20,9 @@ public class InMemoryAiRateLimiter implements AiRateLimiter {
 
     @Override
     public synchronized boolean tryAcquire(String userId) {
+        if (userId == null || userId.isBlank()) {
+            return false;
+        }
         long now = clock.instant().getEpochSecond();
         Window window = windows.computeIfAbsent(userId, ignored -> new Window(now, 0));
         if (now - window.startedAtSecond >= 60) {

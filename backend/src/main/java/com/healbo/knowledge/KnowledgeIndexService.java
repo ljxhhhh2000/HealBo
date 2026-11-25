@@ -1,10 +1,14 @@
 package com.healbo.knowledge;
 
+import com.healbo.ai.AiProperties;
+import com.healbo.ai.ModelCallLogger;
+import com.healbo.ai.TraceUtils;
 import dev.langchain4j.data.document.Metadata;
 import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.model.output.Response;
+import dev.langchain4j.model.output.TokenUsage;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -23,6 +27,7 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 public class KnowledgeIndexService {
     private static final Logger logger = LoggerFactory.getLogger(KnowledgeIndexService.class);
+    private static final String PROMPT_VERSION = "healbo-embedding-v1";
 
     private final KnowledgeDocumentRepository documents;
     private final KnowledgeChunkRepository chunks;
@@ -30,13 +35,17 @@ public class KnowledgeIndexService {
     private final MilvusKnowledgeStore store;
     private final KnowledgeChunker chunker;
     private final TransactionTemplate transactions;
+    private final ModelCallLogger modelLogger;
+    private final AiProperties properties;
 
     public KnowledgeIndexService(
         KnowledgeDocumentRepository documents,
         KnowledgeChunkRepository chunks,
         EmbeddingModel model,
         @Lazy MilvusKnowledgeStore store,
-        PlatformTransactionManager transactionManager
+        PlatformTransactionManager transactionManager,
+        ModelCallLogger modelLogger,
+        AiProperties properties
     ) {
         this.documents = documents;
         this.chunks = chunks;
@@ -44,6 +53,8 @@ public class KnowledgeIndexService {
         this.store = store;
         this.chunker = new KnowledgeChunker();
         this.transactions = new TransactionTemplate(transactionManager);
+        this.modelLogger = modelLogger;
+        this.properties = properties;
     }
 
     public KnowledgeView approveAndIndex(Long documentId) {
@@ -74,9 +85,9 @@ public class KnowledgeIndexService {
                     if (document.getDepartmentId() != null) {
                         metadata.put("departmentId", Long.toString(document.getDepartmentId()));
                     }
-                    Response<Embedding> response = model.embed(
-                        TextSegment.from(piece.content(), Metadata.from(metadata)));
-                    float[] vector = response.content().vector();
+                    float[] vector = embed(
+                        TextSegment.from(piece.content(), Metadata.from(metadata)),
+                        document.getUploadedBy());
                     newVectorIds.add(chunkId);
                     store.upsert(chunkId, vector, metadata);
                 }
@@ -118,6 +129,31 @@ public class KnowledgeIndexService {
         }
     }
 
+    private float[] embed(TextSegment segment, String userId) {
+        String traceId = TraceUtils.currentTraceId();
+        long startedAt = System.nanoTime();
+        try {
+            Response<Embedding> response = model.embed(segment);
+            float[] vector = response.content().vector();
+            modelLogger.log(userId, traceId, "EMBED", properties.embeddingModel(), PROMPT_VERSION,
+                elapsedMs(startedAt), true, 0, tokenUsage(response));
+            return vector;
+        } catch (RuntimeException exception) {
+            modelLogger.log(userId, traceId, "EMBED", properties.embeddingModel(), PROMPT_VERSION,
+                elapsedMs(startedAt), false, 0, null);
+            throw exception;
+        }
+    }
+
+    private static Integer tokenUsage(Response<Embedding> response) {
+        TokenUsage usage = response == null ? null : response.tokenUsage();
+        return usage == null ? null : usage.totalTokenCount();
+    }
+
+    private static long elapsedMs(long startedAt) {
+        return (System.nanoTime() - startedAt) / 1_000_000;
+    }
+
     private void deleteStoredVectors(Long documentId) {
         List<String> vectorIds = chunks.findByDocumentIdOrderByChunkIndexAsc(documentId).stream()
             .map(KnowledgeChunk::getMilvusId)
@@ -135,7 +171,8 @@ public class KnowledgeIndexService {
         try {
             store.delete(vectorIds);
         } catch (RuntimeException exception) {
-            logger.warn("Failed to clean Milvus vectors for knowledge document {}", documentId, exception);
+            logger.warn("event=vector_cleanup_failed traceId={} documentId={}",
+                TraceUtils.currentTraceId(), documentId);
         }
     }
 

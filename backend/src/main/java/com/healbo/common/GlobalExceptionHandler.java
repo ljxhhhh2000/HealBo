@@ -180,6 +180,7 @@ public class GlobalExceptionHandler {
         }
         String code = status == HttpStatus.BAD_REQUEST ? "BAD_REQUEST"
             : status == HttpStatus.CONFLICT ? "CONFLICT"
+            : status == HttpStatus.TOO_MANY_REQUESTS ? "RATE_LIMITED"
             : status == HttpStatus.PAYLOAD_TOO_LARGE ? "PAYLOAD_TOO_LARGE"
             : status.name();
         return errorWriter.response(request, status, code, message, null);
@@ -205,7 +206,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiError> handleUnexpected(Exception exception, HttpServletRequest request) {
-        logger.error("Unhandled request error", exception);
+        logger.error("event=unhandled_request_error exceptionType={}", exception.getClass().getSimpleName());
         return errorWriter.response(
             request, HttpStatus.INTERNAL_SERVER_ERROR,
             errorWriter.safeMessage(HttpStatus.INTERNAL_SERVER_ERROR));
