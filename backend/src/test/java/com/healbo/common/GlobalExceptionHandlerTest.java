@@ -20,13 +20,19 @@ class GlobalExceptionHandlerTest {
 
     @Test
     void unexpectedFailureLogDoesNotLeakPromptResponseCredentialsOrIdentifier(CapturedOutput output) {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("X-Trace-Id", "unhandled-trace-123");
+
         ResponseEntity<ApiError> response = handler.handleUnexpected(
                 new IllegalStateException("raw prompt raw response apiKey=offline-secret phone=13800138000"),
-                new MockHttpServletRequest()
+                request
         );
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
-        assertThat(output).doesNotContain("raw prompt", "raw response", "offline-secret", "13800138000");
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().traceId()).isEqualTo("unhandled-trace-123");
+        assertThat(output).contains("traceId=unhandled-trace-123", "exceptionType=IllegalStateException")
+            .doesNotContain("raw prompt", "raw response", "offline-secret", "13800138000");
     }
 
     @Test

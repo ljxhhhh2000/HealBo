@@ -14,6 +14,7 @@ import static org.mockito.Mockito.when;
 
 import dev.langchain4j.data.embedding.Embedding;
 import com.healbo.ai.AiProperties;
+import com.healbo.ai.ModelCallException;
 import com.healbo.ai.ModelCallLogger;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.embedding.EmbeddingModel;
@@ -67,7 +68,8 @@ class KnowledgeRetrieverTest {
         when(model.embed("raw private question")).thenThrow(new IllegalStateException("provider failed"));
 
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> retriever.retrieve("raw private question"))
-            .isInstanceOf(IllegalStateException.class);
+            .isInstanceOf(ModelCallException.class)
+            .hasCauseInstanceOf(IllegalStateException.class);
 
         verify(modelLogger).log(isNull(), any(), eq("EMBED"), eq("offline-embedding"),
             eq("healbo-embedding-v1"), anyLong(), eq(false), eq(0), isNull());

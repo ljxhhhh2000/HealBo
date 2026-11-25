@@ -56,16 +56,23 @@ public class GroundedAnswerService {
         MedicalAssistant assistant = factory.medicalAssistant(
             approvedContext, toolProvider, chatMemoryProvider);
         long startedAt = System.nanoTime();
+        String answer;
         try {
-            String answer = assistant.answer(question, memoryId);
-            modelLogger.log(userId, traceId, "CHAT", factory.modelName(), PROMPT_VERSION,
-                elapsedMs(startedAt), true, retrieved.size(), null);
-            return new GroundedAnswer(answer, sources(retrieved), traceId);
+            answer = assistant.answer(question, memoryId);
         } catch (RuntimeException exception) {
             modelLogger.log(userId, traceId, "CHAT", factory.modelName(), PROMPT_VERSION,
                 elapsedMs(startedAt), false, retrieved.size(), null);
             throw new ModelCallException("Grounded model call failed", exception);
         }
+        modelLogger.log(userId, traceId, "CHAT", factory.modelName(), PROMPT_VERSION,
+            elapsedMs(startedAt), true, retrieved.size(), null);
+        List<AnswerSource> answerSources;
+        try {
+            answerSources = sources(retrieved);
+        } catch (RuntimeException exception) {
+            throw new ModelCallException("Grounded source parsing failed", exception);
+        }
+        return new GroundedAnswer(answer, answerSources, traceId);
     }
 
     private static List<AnswerSource> sources(List<TextSegment> retrieved) {

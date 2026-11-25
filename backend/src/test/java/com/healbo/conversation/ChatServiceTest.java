@@ -18,17 +18,22 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.healbo.ai.AnswerSource;
+import com.healbo.ai.AiServicesFactory;
 import com.healbo.ai.GroundedAnswer;
 import com.healbo.ai.GroundedAnswerService;
 import com.healbo.ai.HospitalQueryTools;
+import com.healbo.ai.MedicalAssistant;
 import com.healbo.ai.ModelCallLogger;
 import com.healbo.ai.ModelCallException;
 import com.healbo.ai.SensitiveDataSanitizer;
+import com.healbo.knowledge.KnowledgeRetriever;
 import com.healbo.security.AiRateLimiter;
 import com.healbo.support.HandoffTicketService;
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
+import dev.langchain4j.data.document.Metadata;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.UserMessage;
+import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.memory.chat.ChatMemoryProvider;
 import dev.langchain4j.service.tool.ToolProvider;
 import dev.langchain4j.service.tool.ToolProviderRequest;
@@ -37,9 +42,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
@@ -162,14 +172,13 @@ class ChatServiceTest {
             .containsEntry("traceId", "trace-model")
             .containsEntry("sources", List.of(Map.of("title", "Guide", "version", 2, "chunkId", "chunk-1")));
         verify(modelLogger, never()).log(anyString(), any(), anyString(), anyLong(), anyBoolean(), anyInt());
-        verify(modelLogger).logRequest(eq("patient-current"), anyString(), eq("CHAT"), anyLong(),
-            eq("SUCCESS"));
+        verify(modelLogger, never()).logRequest(anyString(), any(), anyString(), anyLong(), anyString());
     }
 
     @Test
     void retriesTransientModelFailureOnceAndReturnsSuccessfulAnswerWithoutTicket() {
         when(answers.answer(anyString(), isNull(), eq("c1"), any(), any(), eq("patient-current")))
-            .thenThrow(new ModelCallException("provider unavailable"))
+            .thenThrow(new ModelCallException("provider unavailable", new java.net.SocketTimeoutException("timed out")))
             .thenReturn(new GroundedAnswer("model answer", List.of(), "trace-retry"));
 
         ChatResponse response = service.sendMessage("c1", "patient-current", "question");
@@ -182,7 +191,7 @@ class ChatServiceTest {
     @Test
     void createsOneOpenTicketAfterSecondModelFailureAndReturnsSafeFallback() {
         when(answers.answer(anyString(), isNull(), eq("c1"), any(), any(), eq("patient-current")))
-            .thenThrow(new ModelCallException("provider unavailable"));
+            .thenThrow(new ModelCallException("provider unavailable", new java.net.SocketTimeoutException("timed out")));
 
         ChatResponse response = service.sendMessage("c1", "patient-current", "我的手机是13800138000");
 
@@ -190,17 +199,69 @@ class ChatServiceTest {
             .doesNotContain("13800138000", "provider unavailable");
         verify(answers, times(2)).answer(anyString(), isNull(), eq("c1"), any(), any(), eq("patient-current"));
         verify(handoffTickets).create("patient-current", "c1", "MODEL_FAILURE_AFTER_RETRY");
-        verify(modelLogger).logRequest(eq("patient-current"), anyString(), eq("CHAT"), anyLong(),
-            eq("FAILURE"));
+        verify(modelLogger, never()).logRequest(anyString(), any(), anyString(), anyLong(), anyString());
         assertThat(persisted).extracting(MessageDocument::getRole)
             .containsExactly(MessageDocument.Role.USER, MessageDocument.Role.ASSISTANT);
         assertThat(persisted.getFirst().getContent()).doesNotContain("13800138000");
     }
 
+    @ParameterizedTest
+    @MethodSource("nonTransientFailures")
+    void nonTransientModelFailureCreatesOneTicketWithoutRetry(String category, RuntimeException cause) {
+        when(answers.answer(anyString(), isNull(), eq("c1"), any(), any(), eq("patient-current")))
+            .thenThrow(new ModelCallException(category + " failed", cause));
+
+        ChatResponse response = service.sendMessage("c1", "patient-current", "question");
+
+        assertThat(response.answer()).contains("已记录人工协助工单", "不保证响应时间")
+            .doesNotContain(category + " failed");
+        verify(answers).answer(anyString(), isNull(), eq("c1"), any(), any(), eq("patient-current"));
+        verify(handoffTickets).create("patient-current", "c1", "MODEL_FAILURE_AFTER_RETRY");
+    }
+
+    private static Stream<Arguments> nonTransientFailures() {
+        return Stream.of(
+            Arguments.of("parsing", new NumberFormatException("invalid version")),
+            Arguments.of("tool", new IllegalStateException("tool execution failed")),
+            Arguments.of("memory", new IllegalStateException("memory unavailable")),
+            Arguments.of("validation", new IllegalArgumentException("invalid model output"))
+        );
+    }
+
+    @Test
+    void malformedSourceVersionDoesNotRetryModelOrLogModelFailure() {
+        KnowledgeRetriever retriever = mock(KnowledgeRetriever.class);
+        AiServicesFactory factory = mock(AiServicesFactory.class);
+        MedicalAssistant assistant = mock(MedicalAssistant.class);
+        GroundedAnswerService groundedAnswers = new GroundedAnswerService(retriever, factory, modelLogger);
+        ChatService groundedChat = new ChatService(
+            conversations, messages, groundedAnswers, hospitalTools, new SensitiveDataSanitizer(),
+            rateLimiter, modelLogger, handoffTickets
+        );
+        TextSegment malformed = TextSegment.from("approved content", Metadata.from(Map.of(
+            "title", "Guide", "version", "not-a-number", "chunkId", "10:1:0"
+        )));
+        when(retriever.retrieve("question", null, "patient-current")).thenReturn(List.of(malformed));
+        when(factory.medicalAssistant(any(), any(), any())).thenReturn(assistant);
+        when(factory.modelName()).thenReturn("offline-chat");
+        when(assistant.answer("question", "c1")).thenReturn("model answer");
+
+        ChatResponse response = groundedChat.sendMessage("c1", "patient-current", "question");
+
+        assertThat(response.answer()).contains("已记录人工协助工单", "不保证响应时间");
+        verify(assistant).answer("question", "c1");
+        verify(handoffTickets).create("patient-current", "c1", "MODEL_FAILURE_AFTER_RETRY");
+        verify(modelLogger).log(eq("patient-current"), anyString(), eq("CHAT"), eq("offline-chat"),
+            eq("healbo-grounded-v1"), anyLong(), eq(true), eq(1), isNull());
+        verify(modelLogger, never()).log(anyString(), any(), anyString(), anyString(), anyString(),
+            anyLong(), eq(false), anyInt(), any());
+        verify(modelLogger, never()).logRequest(anyString(), any(), anyString(), anyLong(), anyString());
+    }
+
     @Test
     void ticketStorageFailureDoesNotClaimTicketWasRecorded() {
         when(answers.answer(anyString(), isNull(), eq("c1"), any(), any(), eq("patient-current")))
-            .thenThrow(new ModelCallException("provider unavailable"));
+            .thenThrow(new ModelCallException("provider unavailable", new java.net.SocketTimeoutException("timed out")));
         when(handoffTickets.create("patient-current", "c1", "MODEL_FAILURE_AFTER_RETRY"))
             .thenThrow(new IllegalStateException("storage unavailable"));
 
@@ -210,11 +271,12 @@ class ChatServiceTest {
             .doesNotContain("已记录", "storage unavailable");
     }
 
-    @Test
-    void explicitStaffHelpRequestCreatesTicketWithoutCallingModel() {
+    @ParameterizedTest
+    @ValueSource(strings = {"请帮我联系人工客服", "我需要人工帮助", "转人工"})
+    void explicitStaffHelpRequestCreatesTicketWithoutCallingModel(String message) {
         MDC.put("traceId", "staff-help-trace");
 
-        ChatResponse response = service.sendMessage("c1", "patient-current", "请帮我联系人工客服");
+        ChatResponse response = service.sendMessage("c1", "patient-current", message);
 
         assertThat(response.traceId()).isEqualTo("staff-help-trace");
         assertThat(response.answer()).contains("已记录人工协助工单", "不保证会有人工回复", "不保证响应时间");

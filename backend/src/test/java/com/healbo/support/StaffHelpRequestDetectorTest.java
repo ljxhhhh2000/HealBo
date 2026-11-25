@@ -13,6 +13,8 @@ class StaffHelpRequestDetectorTest {
         "需要转接医护人员",
         "请客服回复我",
         "我要人工客服",
+        "我需要人工帮助",
+        "转人工",
         "I need to speak with human staff",
         "Can customer support help me?"
     })

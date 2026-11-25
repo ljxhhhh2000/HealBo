@@ -206,10 +206,22 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiError> handleUnexpected(Exception exception, HttpServletRequest request) {
-        logger.error("event=unhandled_request_error exceptionType={}", exception.getClass().getSimpleName());
-        return errorWriter.response(
-            request, HttpStatus.INTERNAL_SERVER_ERROR,
-            errorWriter.safeMessage(HttpStatus.INTERNAL_SERVER_ERROR));
+        ApiError error = errorWriter.create(
+            request, HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR",
+            errorWriter.safeMessage(HttpStatus.INTERNAL_SERVER_ERROR), null);
+        logger.error("event=unhandled_request_error traceId={} exceptionType={}",
+            safeLogField(error.traceId()), safeLogField(exception.getClass().getSimpleName()));
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+            .header(ApiErrorWriter.TRACE_HEADER, error.traceId())
+            .body(error);
+    }
+
+    private static String safeLogField(String value) {
+        if (value == null || value.isBlank()) {
+            return "unknown";
+        }
+        String safe = value.replaceAll("[^A-Za-z0-9._:-]", "_");
+        return safe.length() <= 128 ? safe : safe.substring(0, 128);
     }
 
     private ResponseEntity<ApiError> validationError(

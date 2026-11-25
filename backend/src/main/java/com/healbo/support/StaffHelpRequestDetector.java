@@ -12,6 +12,8 @@ public final class StaffHelpRequestDetector {
     private static final Pattern CHINESE_FOLLOW_UP = Pattern.compile(
         "(?:请|麻烦|希望|要求)(?:您)?(?:人工客服|工作人员|医护人员|真人|人工|客服).{0,8}"
             + "(?:回复|处理|帮助|协助)");
+    private static final Pattern CHINESE_HUMAN_HELP = Pattern.compile(
+        "(?:我需要人工帮助|转人工)(?=$|[\\p{P}\\s])");
     private static final Pattern ENGLISH_REQUEST = Pattern.compile(
         "(?:speak|talk|contact|help|assist|connect|transfer).{0,30}(?:human|staff|agent|customer support|support)");
     private static final Pattern ENGLISH_FOLLOW_UP = Pattern.compile(
@@ -28,6 +30,7 @@ public final class StaffHelpRequestDetector {
         return CHINESE_REQUEST.matcher(normalized).find()
             || CHINESE_DIRECT_REQUEST.matcher(normalized).find()
             || CHINESE_FOLLOW_UP.matcher(normalized).find()
+            || CHINESE_HUMAN_HELP.matcher(normalized).find()
             || ENGLISH_REQUEST.matcher(normalized).find()
             || ENGLISH_FOLLOW_UP.matcher(normalized).find();
     }

@@ -1,6 +1,7 @@
 package com.healbo.knowledge;
 
 import com.healbo.ai.AiProperties;
+import com.healbo.ai.ModelCallException;
 import com.healbo.ai.ModelCallLogger;
 import com.healbo.ai.TraceUtils;
 import dev.langchain4j.data.document.Metadata;
@@ -68,7 +69,7 @@ public class KnowledgeRetriever implements ContentRetriever {
         } catch (RuntimeException exception) {
             modelLogger.log(userId, traceId, "EMBED", properties.embeddingModel(), PROMPT_VERSION,
                 elapsedMs(startedAt), false, 0, null);
-            throw exception;
+            throw new ModelCallException("Embedding model call failed", exception);
         }
         modelLogger.log(userId, traceId, "EMBED", properties.embeddingModel(), PROMPT_VERSION,
             elapsedMs(startedAt), true, 0, tokenUsage(response));

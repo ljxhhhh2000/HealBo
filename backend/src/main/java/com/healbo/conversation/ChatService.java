@@ -133,18 +133,12 @@ public class ChatService {
             return handoffFallback(conversation, patientId, sanitized, traceId, STAFF_REQUEST_REASON);
         }
 
-        long startedAt = System.nanoTime();
         GroundedAnswer answer;
         try {
             answer = answerWithOneRetry(conversation.getId(), patientId, sanitized);
         } catch (ModelCallException exception) {
-            modelLogger.logRequest(patientId, traceId, "CHAT", elapsedMs(startedAt), "FAILURE");
             return handoffFallback(conversation, patientId, sanitized, traceId, MODEL_FAILURE_REASON);
-        } catch (RuntimeException exception) {
-            modelLogger.logRequest(patientId, traceId, "CHAT", elapsedMs(startedAt), "FAILURE");
-            throw exception;
         }
-        modelLogger.logRequest(patientId, traceId, "CHAT", elapsedMs(startedAt), "SUCCESS");
 
         if (answer.sources().isEmpty()) {
             return persistFallback(conversation, sanitized, answer);
@@ -156,6 +150,9 @@ public class ChatService {
         try {
             return answers.answer(sanitized, null, conversationId, toolProvider(), chatMemoryProvider, patientId);
         } catch (ModelCallException firstFailure) {
+            if (!firstFailure.isRetryable()) {
+                throw firstFailure;
+            }
             try {
                 return answers.answer(sanitized, null, conversationId, toolProvider(), chatMemoryProvider, patientId);
             } catch (ModelCallException secondFailure) {
@@ -230,9 +227,5 @@ public class ChatService {
 
     private static String safeTrace(String traceId) {
         return traceId == null ? "unknown" : traceId.replaceAll("[^A-Za-z0-9._:-]", "_");
-    }
-
-    private static long elapsedMs(long startedAt) {
-        return (System.nanoTime() - startedAt) / 1_000_000;
     }
 }
