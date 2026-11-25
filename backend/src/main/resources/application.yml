@@ -16,6 +16,11 @@ spring:
       uri: mongodb://localhost:27017/healbo
 server:
   port: 8080
+  servlet:
+    session:
+      cookie:
+        http-only: true
+        same-site: strict
 management:
   endpoints:
     web:
