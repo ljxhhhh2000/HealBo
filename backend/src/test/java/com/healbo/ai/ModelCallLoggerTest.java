@@ -30,6 +30,23 @@ class ModelCallLoggerTest {
     }
 
     @Test
+    void countsOnlyModelOperationsAndCanResetBetweenEvaluationCases(CapturedOutput output) {
+        ModelCallLogger logger = new ModelCallLogger();
+
+        logger.logRequest("patient-private-id", "trace-1", "CHAT", 8, "SUCCESS");
+        logger.log("patient-private-id", "trace-1", "CHAT", "offline-model", "v1", 8, true, 1, null);
+        logger.log("patient-private-id", "trace-2", "TRIAGE", "offline-model", "v1", 9, false, 0, null);
+
+        assertThat(logger.operationCounts()).containsEntry("CHAT", 1L).containsEntry("TRIAGE", 1L)
+            .doesNotContainKey("REQUEST");
+        assertThat(output).doesNotContain("patient-private-id");
+
+        logger.resetOperationCounts();
+
+        assertThat(logger.operationCounts()).isEmpty();
+    }
+
+    @Test
     void hashesUserIdAndNeutralizesLogFieldInjection(CapturedOutput output) {
         new ModelCallLogger().log("patient-private-id", "trace\nraw question", "CHAT",
             "model\nraw answer", "v1", 1, false, 0, null);

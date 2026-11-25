@@ -4,6 +4,11 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -12,6 +17,7 @@ import org.springframework.stereotype.Component;
 public class ModelCallLogger {
     private static final Logger logger = LoggerFactory.getLogger(ModelCallLogger.class);
     private static final String UNKNOWN = "unknown";
+    private final Map<String, AtomicLong> operationCounts = new ConcurrentHashMap<>();
 
     public void log(
             String userId,
@@ -35,6 +41,7 @@ public class ModelCallLogger {
             int sourceCount,
             Integer tokenUsage
     ) {
+        operationCounts.computeIfAbsent(safeField(operation), ignored -> new AtomicLong()).incrementAndGet();
         logger.info("event=model_call traceId={} userIdHash={} operation={} modelName={} "
                 + "promptVersion={} latencyMs={} sourceCount={} tokenUsage={} outcome={}",
             safeField(traceId), hashUserId(userId), safeField(operation), safeField(modelName),
@@ -56,6 +63,16 @@ public class ModelCallLogger {
         };
         logger.info("event=chat_request traceId={} userIdHash={} operation={} latencyMs={} outcome={}",
             safeField(traceId), hashUserId(userId), safeField(operation), Math.max(0, latencyMs), safeOutcome);
+    }
+
+    public Map<String, Long> operationCounts() {
+        return operationCounts.entrySet().stream()
+            .collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().get(),
+                (left, right) -> left, TreeMap::new));
+    }
+
+    public void resetOperationCounts() {
+        operationCounts.clear();
     }
 
     private static String hashUserId(String userId) {
