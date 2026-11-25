@@ -37,6 +37,12 @@ services:
     command: etcd -advertise-client-urls=http://etcd:2379 -listen-client-urls http://0.0.0.0:2379 --data-dir /etcd
     volumes:
       - healbo-etcd-data:/etcd
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
 
   healbo-minio:
     image: docker.m.daocloud.io/bitnamilegacy/minio@sha256:451fe6858cb770cc9d0e77ba811ce287420f781c7c1b806a386f6896471a349c
@@ -45,6 +51,12 @@ services:
       MINIO_ROOT_PASSWORD: minioadmin
     volumes:
       - healbo-minio-data:/bitnami/minio/data
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c ': > /dev/tcp/127.0.0.1/9000'"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
 
   healbo-milvus:
     image: milvusdb/milvus:v2.5.0
@@ -53,8 +65,10 @@ services:
       ETCD_ENDPOINTS: healbo-etcd:2379
       MINIO_ADDRESS: healbo-minio:9000
     depends_on:
-      - healbo-etcd
-      - healbo-minio
+      healbo-etcd:
+        condition: service_healthy
+      healbo-minio:
+        condition: service_healthy
     ports:
       - "19530:19530"
       - "9091:9091"
@@ -84,13 +98,25 @@ services:
         condition: service_healthy
     ports:
       - "8080:8080"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - |
+          bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080
+          printf "GET /actuator/health HTTP/1.0\r\nHost: localhost\r\n\r\n" >&3
+          grep -q "\"status\":\"UP\"" <&3'
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
 
   healbo-web:
     build:
       context: ..
       dockerfile: frontend/Dockerfile
     depends_on:
-      - healbo-api
+      healbo-api:
+        condition: service_healthy
     ports:
       - "5173:80"
 
