@@ -40,6 +40,38 @@ class SensitiveDataSanitizerTest {
     }
 
     @Test
+    void hidesNameAtEndOfInput() {
+        assertThat(sanitizer.sanitize("我叫张三"))
+            .isEqualTo("[姓名已隐藏]");
+    }
+
+    @Test
+    void hidesTwoAndFourCharacterChineseNames() {
+        assertThat(sanitizer.sanitize("我叫李雷，想预约内科。"))
+            .isEqualTo("[姓名已隐藏]，想预约内科。");
+        assertThat(sanitizer.sanitize("我的名字是欧阳娜娜，想预约内科。"))
+            .isEqualTo("[姓名已隐藏]，想预约内科。");
+    }
+
+    @Test
+    void hidesEntireIntroductionWhenNameExceedsFourCharacters() {
+        assertThat(sanitizer.sanitize("我叫欧阳娜娜啊，想预约内科。"))
+            .isEqualTo("[内容可能包含姓名，已隐藏]");
+    }
+
+    @Test
+    void hidesEntireAmbiguousIntroductionWithSentencePunctuation() {
+        assertThat(sanitizer.sanitize("我叫张三最近胃部不适。"))
+            .isEqualTo("[内容可能包含姓名，已隐藏]");
+    }
+
+    @Test
+    void hidesEntireAmbiguousIntroductionBeforeLaterAppointmentPunctuation() {
+        assertThat(sanitizer.sanitize("我叫张三最近胃部不适，想预约内科。"))
+            .isEqualTo("[内容可能包含姓名，已隐藏]");
+    }
+
+    @Test
     void preservesTextWithoutSensitiveData() {
         String input = "最近胃部不适，想了解内科就诊流程。";
 

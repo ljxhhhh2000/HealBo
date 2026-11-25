@@ -125,12 +125,14 @@ public class MilvusKnowledgeStore implements AutoCloseable {
         if (closed) {
             throw new IllegalStateException("MilvusKnowledgeStore is closed");
         }
-        if (client == null) {
+        MilvusClientV2 clientSnapshot = client;
+        if (clientSnapshot == null) {
             synchronized (this) {
                 if (closed) {
                     throw new IllegalStateException("MilvusKnowledgeStore is closed");
                 }
-                if (client == null) {
+                clientSnapshot = client;
+                if (clientSnapshot == null) {
                     MilvusClientV2 newClient = new MilvusClientV2(ConnectConfig.builder()
                         .uri("http://" + host + ":" + port)
                         .build());
@@ -141,10 +143,11 @@ public class MilvusKnowledgeStore implements AutoCloseable {
                         throw exception;
                     }
                     client = newClient;
+                    clientSnapshot = newClient;
                 }
             }
         }
-        return client;
+        return clientSnapshot;
     }
 
     private void ensureCollection(MilvusClientV2 milvus) {
