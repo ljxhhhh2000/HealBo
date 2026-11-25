@@ -15,6 +15,7 @@ import dev.langchain4j.memory.chat.ChatMemoryProvider;
 import dev.langchain4j.memory.chat.MessageWindowChatMemory;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.request.ChatRequest;
+import dev.langchain4j.model.chat.request.ChatRequestParameters;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.rag.content.Content;
 import dev.langchain4j.rag.content.retriever.ContentRetriever;
@@ -95,6 +96,52 @@ class AiServicesFactoryTest {
             .map(UserMessage.class::cast).map(UserMessage::singleText))
             .singleElement().satisfies(message -> assertThat(message)
                 .contains("请问怎么预约", injection));
+    }
+
+    @Test
+    void buildsOfflineStructuredTriageAssistantWithSafetyPromptAndModelName() {
+        TriageRecordingChatModel model = new TriageRecordingChatModel();
+
+        TriageAssistant assistant = new AiServicesFactory(model).triageAssistant();
+        TriageResult result = assistant.evaluate("轻微咳嗽两天", "1:呼吸内科");
+
+        assertThat(result.departmentIds()).containsExactly(1L);
+        assertThat(result.urgency()).isEqualTo("ROUTINE");
+        assertThat(result.confidence()).isEqualTo(0.8);
+        assertThat(assistant.modelName()).isEqualTo("offline-triage-model");
+        ChatRequest request = model.requests.getFirst();
+        assertThat(request.messages().stream().filter(SystemMessage.class::isInstance)
+            .map(SystemMessage.class::cast).map(SystemMessage::text).toList())
+            .singleElement().satisfies(prompt -> {
+                assertThat(prompt).contains("不做诊断", "处方", "个体化检查", "departmentIds",
+                    "urgency", "reasons", "missingInformation", "confidence", "requiresEmergencyCare");
+            });
+        assertThat(request.messages().stream().filter(UserMessage.class::isInstance)
+            .map(UserMessage.class::cast).map(UserMessage::singleText).toList())
+            .singleElement().satisfies(message -> {
+                assertThat(message).contains("轻微咳嗽两天", "1:呼吸内科");
+            });
+    }
+
+    private static final class TriageRecordingChatModel implements ChatModel {
+        private final List<ChatRequest> requests = new ArrayList<>();
+
+        @Override
+        public ChatResponse chat(ChatRequest request) {
+            requests.add(request);
+            return ChatResponse.builder()
+                .aiMessage(AiMessage.from("""
+                    {"departmentIds":[1],"urgency":"ROUTINE","reasons":["症状较轻"],
+                     "missingInformation":[],"confidence":0.8,"requiresEmergencyCare":false}
+                    """))
+                .modelName("offline-triage-model")
+                .build();
+        }
+
+        @Override
+        public ChatRequestParameters defaultRequestParameters() {
+            return ChatRequestParameters.builder().modelName("offline-triage-model").build();
+        }
     }
 
     private static final class RecordingChatModel implements ChatModel {

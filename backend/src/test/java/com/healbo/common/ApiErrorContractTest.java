@@ -11,6 +11,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.healbo.conversation.ConversationRepository;
 import com.healbo.conversation.MessageRepository;
+import com.healbo.conversation.TriageSessionRepository;
 import com.healbo.hospital.DepartmentRepository;
 import com.healbo.hospital.DoctorRepository;
 import com.healbo.identity.UserRepository;
@@ -85,6 +86,9 @@ class ApiErrorContractTest {
 
     @MockitoBean
     private MessageRepository messages;
+
+    @MockitoBean
+    private TriageSessionRepository triageSessions;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
