@@ -34,11 +34,24 @@ class AiConfigTest {
     @Autowired @Lazy MilvusKnowledgeStore knowledgeStore;
 
     @Test
-    void createsModelAndVectorStoreBeans() {
+    void createsModelBeansAndRegistersLazyKnowledgeStore() {
         assertThat(properties.embeddingDimension()).isEqualTo(3);
         assertThat(chatModel).isNotNull();
         assertThat(embeddingModel).isNotNull();
         assertThat(knowledgeStore).isNotNull();
+    }
+
+    @Test
+    void createsKnowledgeStoreWhenEmbeddingDimensionMatches() {
+        AiProperties configured = new AiProperties(
+            "http://localhost:9999/v1", "test-key", "test-chat", "test-embedding",
+            3, "localhost", 19530);
+        EmbeddingModel matchingDimension = mock(EmbeddingModel.class);
+        when(matchingDimension.dimension()).thenReturn(3);
+
+        try (MilvusKnowledgeStore store = new AiConfig().knowledgeStore(configured, matchingDimension)) {
+            assertThat(store).isNotNull();
+        }
     }
 
     @Test

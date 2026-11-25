@@ -14,13 +14,14 @@ import io.milvus.v2.service.vector.request.SearchReq;
 import io.milvus.v2.service.vector.request.UpsertReq;
 import io.milvus.v2.service.vector.request.data.FloatVec;
 import io.milvus.v2.service.vector.response.SearchResp;
+import jakarta.annotation.PreDestroy;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-public class MilvusKnowledgeStore {
+public class MilvusKnowledgeStore implements AutoCloseable {
     private static final String VECTOR_FIELD = "embedding";
     private static final String CHUNK_ID_FIELD = "chunkId";
 
@@ -29,6 +30,7 @@ public class MilvusKnowledgeStore {
     private final String collectionName;
     private final int dimension;
     private volatile MilvusClientV2 client;
+    private volatile boolean closed;
 
     public MilvusKnowledgeStore(String host, int port, String collectionName, int dimension) {
         if (dimension <= 0) {
@@ -98,6 +100,20 @@ public class MilvusKnowledgeStore {
             .build());
     }
 
+    @PreDestroy
+    @Override
+    public synchronized void close() {
+        if (closed) {
+            return;
+        }
+        closed = true;
+        MilvusClientV2 clientToClose = client;
+        client = null;
+        if (clientToClose != null) {
+            clientToClose.close();
+        }
+    }
+
     private void validateVector(float[] vector) {
         if (vector == null || vector.length != dimension) {
             throw new IllegalArgumentException(
@@ -106,8 +122,14 @@ public class MilvusKnowledgeStore {
     }
 
     private MilvusClientV2 client() {
+        if (closed) {
+            throw new IllegalStateException("MilvusKnowledgeStore is closed");
+        }
         if (client == null) {
             synchronized (this) {
+                if (closed) {
+                    throw new IllegalStateException("MilvusKnowledgeStore is closed");
+                }
                 if (client == null) {
                     MilvusClientV2 newClient = new MilvusClientV2(ConnectConfig.builder()
                         .uri("http://" + host + ":" + port)

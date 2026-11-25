@@ -7,11 +7,17 @@ import org.springframework.stereotype.Component;
 public class SensitiveDataSanitizer {
     private static final Pattern PHONE = Pattern.compile("1[3-9]\\d{9}");
     private static final Pattern ID = Pattern.compile("\\d{17}[0-9Xx]");
-    private static final Pattern NAME = Pattern.compile("(我叫|我的名字是)[^，。！？\\s]{1,20}");
+    private static final Pattern NAME = Pattern.compile(
+        "(我叫|我的名字是)\\s*[^\\p{P}\\s]{1,20}(?=\\p{P}|\\s)");
+    private static final Pattern NAME_INTRODUCTION = Pattern.compile("(我叫|我的名字是)");
+    private static final String AMBIGUOUS_NAME_REDACTION = "[内容可能包含姓名，已隐藏]";
 
     public String sanitize(String value) {
-        return NAME.matcher(PHONE.matcher(ID.matcher(value).replaceAll("[身份证号已隐藏]"))
-            .replaceAll("[手机号已隐藏]"))
-            .replaceAll("[姓名已隐藏]");
+        String redacted = PHONE.matcher(ID.matcher(value).replaceAll("[身份证号已隐藏]"))
+            .replaceAll("[手机号已隐藏]");
+        redacted = NAME.matcher(redacted).replaceAll("[姓名已隐藏]");
+        return NAME_INTRODUCTION.matcher(redacted).find()
+            ? AMBIGUOUS_NAME_REDACTION
+            : redacted;
     }
 }

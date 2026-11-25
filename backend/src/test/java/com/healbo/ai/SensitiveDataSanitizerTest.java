@@ -22,6 +22,24 @@ class SensitiveDataSanitizerTest {
     }
 
     @Test
+    void hidesPunctuationDelimitedNameAndPreservesFollowingSymptoms() {
+        assertThat(sanitizer.sanitize("我叫张三，最近胃部不适。"))
+            .isEqualTo("[姓名已隐藏]，最近胃部不适。");
+    }
+
+    @Test
+    void hidesWhitespaceDelimitedNameAndPreservesFollowingSymptoms() {
+        assertThat(sanitizer.sanitize("我的名字是张三 最近胃部不适"))
+            .isEqualTo("[姓名已隐藏] 最近胃部不适");
+    }
+
+    @Test
+    void hidesEntireAmbiguousUnpunctuatedIntroduction() {
+        assertThat(sanitizer.sanitize("我叫张三最近胃部不适"))
+            .isEqualTo("[内容可能包含姓名，已隐藏]");
+    }
+
+    @Test
     void preservesTextWithoutSensitiveData() {
         String input = "最近胃部不适，想了解内科就诊流程。";
 
