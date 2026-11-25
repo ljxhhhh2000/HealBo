@@ -40,7 +40,9 @@ public class AiServicesFactory {
                 允许且仅允许以下字段：departmentIds、urgency、reasons、missingInformation、
                 confidence、requiresEmergencyCare。
                 urgency 只能是 EMERGENCY、URGENT、ROUTINE；confidence 必须是 0 到 1 之间的数字。
-                departmentIds 只能包含可用科室 ID；信息不足时降低 confidence 并填写 missingInformation。
+                departmentIds 只能包含可用科室 ID；信息不足时降低 confidence。
+                reasons 和 missingInformation 由服务安全生成；不要生成或填写这两项，
+                两者必须返回空数组 []。
                 """)
             .build();
         ChatRequestParameters parameters = chatModel.defaultRequestParameters();

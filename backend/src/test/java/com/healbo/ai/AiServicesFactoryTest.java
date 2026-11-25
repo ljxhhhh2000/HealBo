@@ -114,7 +114,9 @@ class AiServicesFactoryTest {
             .map(SystemMessage.class::cast).map(SystemMessage::text).toList())
             .singleElement().satisfies(prompt -> {
                 assertThat(prompt).contains("不做诊断", "处方", "个体化检查", "departmentIds",
-                    "urgency", "reasons", "missingInformation", "confidence", "requiresEmergencyCare");
+                    "urgency", "confidence", "requiresEmergencyCare");
+                assertThat(prompt).contains("reasons", "missingInformation", "空数组 []",
+                    "由服务安全生成", "不要生成或填写");
             });
         assertThat(request.messages().stream().filter(UserMessage.class::isInstance)
             .map(UserMessage.class::cast).map(UserMessage::singleText).toList())

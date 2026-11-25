@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class EmergencyRuleEngineTest {
@@ -93,31 +94,45 @@ class EmergencyRuleEngineTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {
-        "我没有失去意识，也没有昏迷",
-        "三个月前晕倒过，现在已恢复",
-        "我没有出现严重呼吸困难",
-        "我没有胸闷，今天有呼吸困难",
-        "否认胸部剧痛，目前只是轻微咳嗽",
-        "胸痛不严重，只是轻微不适",
-        "胸口疼痛不太严重",
-        "三个月前有过严重胸痛，现在已缓解",
-        "无胸痛，无呼吸困难",
-        "无严重胸痛",
-        "患者无昏迷，无右侧肢体无力",
-        "no chest pain and no shortness of breath",
-        "denies loss of consciousness and coma",
-        "had severe chest pain three months ago and has recovered",
-        "I had severe chest pain but it has resolved",
-        "I do not have severe chest pain",
-        "I have never experienced loss of consciousness",
-        "胸口剧痛已经好了"
+    @CsvSource({
+        "'我没有失去意识，也没有昏迷', false",
+        "'三个月前晕倒过，现在已恢复', false",
+        "'我没有出现严重呼吸困难', false",
+        "'我没有胸闷，今天有呼吸困难', false",
+        "'否认胸部剧痛，目前只是轻微咳嗽', false",
+        "'胸痛不严重，只是轻微不适', false",
+        "'胸口疼痛不太严重', false",
+        "'三个月前有过严重胸痛，现在已缓解', false",
+        "'无胸痛，无呼吸困难', false",
+        "'无严重胸痛', false",
+        "'患者无昏迷，无右侧肢体无力', false",
+        "'no chest pain and no shortness of breath', false",
+        "'had severe chest pain three months ago and has recovered', false",
+        "'I had severe chest pain but it has resolved', false",
+        "'I do not have severe chest pain', false",
+        "'I have never experienced loss of consciousness', false",
+        "'胸口剧痛已经好了', false"
     })
-    void doesNotFlagExplicitlyNegatedOrResolvedHistoricalSymptoms(String symptoms) {
+    void doesNotFlagExplicitlyNegatedOrResolvedHistoricalSymptoms(String symptoms, boolean emergency) {
         var result = engine.evaluate(symptoms);
 
-        assertThat(result.emergency()).isFalse();
+        assertThat(result.emergency()).as(symptoms).isEqualTo(emergency);
         assertThat(result.message()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "'denies loss of consciousness and coma', false",
+        "'denies loss of consciousness and has loss of consciousness', true",
+        "'patient denies loss of consciousness and has bleeding that cannot be stopped', true",
+        "'patient denies loss of consciousness and has loss of consciousness', true",
+        "'no loss of consciousness and has loss of consciousness', true",
+        "'not unconscious and has loss of consciousness', true"
+    })
+    void scopesEnglishNegationToItsOwnClause(String symptoms, boolean emergency) {
+        var result = engine.evaluate(symptoms);
+
+        assertThat(result.emergency()).as(symptoms).isEqualTo(emergency);
     }
 
     @ParameterizedTest

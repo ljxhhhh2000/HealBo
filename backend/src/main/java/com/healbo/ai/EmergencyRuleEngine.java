@@ -76,6 +76,8 @@ public class EmergencyRuleEngine {
         "[,，.。!！?？;；:：、\\n\\r]+|(?:但是|但|不过|然而|现在|目前|随后|然后|并且|而且|同时|且|"
             + "\\bbut\\b|\\bhowever\\b|\\band\\b|\\bnow\\b|\\bcurrently\\b|\\bthen\\b)");
     private static final Pattern DENIAL = Pattern.compile("\\b(?:denies|denied)\\b");
+    private static final Pattern ASSERTIVE_CLAUSE = Pattern.compile(
+        "^(?:thepatient|patient|they|he|she)?(?:now|currently|still)?(?:has|have|is|with)(?=\\p{L})");
     private static final Pattern HISTORY = Pattern.compile(
         "\\d+(?:分钟|小时|天|周|月|年)前|之前|以前|过去|曾经|当时|有过|"
             + "(?:失去意识|昏迷|晕倒|晕厥|胸痛|出血|呼吸困难)过|"
@@ -136,22 +138,21 @@ public class EmergencyRuleEngine {
         rawClauses.add(normalized.substring(clauseStart));
 
         List<String> current = new ArrayList<>();
-        boolean inheritedDenial = false;
         for (int index = 0; index < rawClauses.size(); index++) {
             String rawClause = rawClauses.get(index);
-            String clause = compact(inheritedDenial ? "denies " + rawClause : rawClause);
+            String clause = compact(rawClause);
+            boolean coordinatedDenial = index > 0 && "and".equals(separators.get(index - 1))
+                && DENIAL.matcher(rawClauses.get(index - 1)).find()
+                && !ASSERTIVE_CLAUSE.matcher(clause).find();
             if (!clause.isEmpty()) {
                 boolean currentAgain = CURRENT_AGAIN.matcher(clause).find();
                 boolean resolved = RESOLVED.matcher(clause).find()
                     && !NEGATED_RESOLUTION.matcher(clause).find();
                 if ((currentAgain || (!HISTORY.matcher(clause).find() && !resolved))
-                    && !containsOnlyNegatedEmergencyMatches(clause)) {
+                    && !containsOnlyNegatedEmergencyMatches(clause, coordinatedDenial)) {
                     current.add(clause);
                 }
             }
-            inheritedDenial = index < separators.size()
-                && "and".equals(separators.get(index))
-                && DENIAL.matcher(rawClause).find();
         }
         return current;
     }
@@ -162,13 +163,13 @@ public class EmergencyRuleEngine {
         return List.copyOf(patterns);
     }
 
-    private static boolean containsOnlyNegatedEmergencyMatches(String clause) {
+    private static boolean containsOnlyNegatedEmergencyMatches(String clause, boolean coordinatedDenial) {
         boolean foundSymptomMatch = false;
         for (Pattern rule : SYMPTOM_MATCH_PATTERNS) {
             Matcher matcher = rule.matcher(clause);
             while (matcher.find()) {
                 foundSymptomMatch = true;
-                if (!isNegated(clause, matcher.start(), matcher.end())) {
+                if (!coordinatedDenial && !isNegated(clause, matcher.start(), matcher.end())) {
                     return false;
                 }
             }
