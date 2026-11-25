@@ -12,6 +12,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.healbo.hospital.DepartmentRepository;
 import com.healbo.hospital.DoctorRepository;
 import com.healbo.identity.UserRepository;
+import com.healbo.knowledge.KnowledgeDocumentRepository;
+import com.healbo.knowledge.KnowledgeIndexService;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
@@ -65,6 +67,12 @@ class ApiErrorContractTest {
 
     @MockitoBean
     private DoctorRepository doctors;
+
+    @MockitoBean
+    private KnowledgeDocumentRepository knowledgeDocuments;
+
+    @MockitoBean
+    private KnowledgeIndexService knowledgeIndexService;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 

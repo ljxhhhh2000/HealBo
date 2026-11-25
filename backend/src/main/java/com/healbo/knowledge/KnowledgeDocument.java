@@ -71,6 +71,11 @@ public class KnowledgeDocument {
         this.approvedAt = approvedAt;
     }
 
+    public void restoreDraft() {
+        this.status = KnowledgeStatus.DRAFT;
+        this.approvedAt = null;
+    }
+
     public void archive() {
         this.status = KnowledgeStatus.ARCHIVED;
     }
