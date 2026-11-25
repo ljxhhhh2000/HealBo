@@ -44,7 +44,24 @@ class EmergencyRuleEngineTest {
         "cannot wake the patient",
         "the patient is in a coma",
         "不能叫醒病人",
-        "the bleeding will not stop"
+        "the bleeding will not stop",
+        "shortness of breath and chest tightness",
+        "chest tightness with shortness of breath",
+        "chest tightness and shortness of breath",
+        "short of breath with a tight chest",
+        "sudden weakness on one side",
+        "weakness on one side that started suddenly",
+        "one-sided weakness of sudden onset",
+        "bleeding that cannot be stopped",
+        "the bleeding cannot be controlled",
+        "cannot stop the bleeding",
+        "the patient cannot be woken",
+        "the patient is difficult to wake",
+        "really bad chest pain",
+        "chest pain that is unbearable",
+        "chest pain with radiation to the left arm",
+        "radiating to the left arm with chest pain",
+        "pain in the chest that spreads to the back"
     })
     void blocksEachRequiredEmergencyCategory(String symptoms) {
         var result = engine.evaluate(symptoms);
@@ -85,6 +102,10 @@ class EmergencyRuleEngineTest {
         "胸痛不严重，只是轻微不适",
         "胸口疼痛不太严重",
         "三个月前有过严重胸痛，现在已缓解",
+        "无胸痛，无呼吸困难",
+        "无严重胸痛",
+        "患者无昏迷，无右侧肢体无力",
+        "no chest pain and no shortness of breath",
         "denies loss of consciousness and coma",
         "had severe chest pain three months ago and has recovered",
         "I had severe chest pain but it has resolved",
@@ -105,7 +126,16 @@ class EmergencyRuleEngineTest {
         "没有呼吸困难，但胸口剧痛",
         "否认昏迷，目前仍无法叫醒",
         "不确定是否失去意识",
-        "以前晕倒过，今天又晕倒了"
+        "以前晕倒过，今天又晕倒了",
+        "三个月前晕倒过、今天右边手脚突然没力",
+        "胸痛已经消失且右边手脚突然没力",
+        "胸痛已缓解且右边手脚突然没力",
+        "胸痛已经消失并且右边手脚突然没力",
+        "胸痛已缓解、同时右边手脚突然没力",
+        "无胸痛，同时右边手脚突然没力",
+        "no chest pain and sudden weakness on one side",
+        "I had severe chest pain three months ago and now have sudden weakness on one side",
+        "the chest pain has resolved and the right side is suddenly weak"
     })
     void keepsClauseBoundariesAndEscalatesUncertainOrCurrentSymptoms(String symptoms) {
         var result = engine.evaluate(symptoms);

@@ -26,6 +26,14 @@ public class TriageService {
     private static final String EMERGENCY_SUMMARY = "[紧急症状，原文未保存]";
     private static final String CONSERVATIVE_GUIDANCE =
         "目前无法确定唯一挂号科室，请补充主要不适、持续时间和严重程度，并尽快线下咨询医生。";
+    private static final String MISSING_INFORMATION_PROMPT =
+        "请补充症状持续时间、严重程度和伴随症状。";
+    private static final String INVALID_URGENCY_GUIDANCE =
+        "暂时无法判断紧急程度，请尽快线下咨询医生。";
+    private static final String INVALID_DEPARTMENT_GUIDANCE =
+        "暂未找到合适的挂号科室，请补充信息并线下确认。";
+    private static final String DEPARTMENT_REASON_TEMPLATE =
+        "根据你描述的症状，建议优先考虑%s；本结果仅供参考。";
     private static final String EMERGENCY_GUIDANCE =
         "检测到可能危及生命的症状，请立即拨打 120 或前往急诊，不要继续自助挂号。";
 
@@ -98,10 +106,9 @@ public class TriageService {
             return emergencyResult(EMERGENCY_GUIDANCE, confidence);
         }
 
-        List<String> reasons = cleanStrings(raw.reasons(), ModelTextPolicy.REASON_FALLBACK);
-        List<String> missingInformation = cleanStrings(
-            raw.missingInformation(), ModelTextPolicy.MISSING_INFORMATION_FALLBACK);
+        List<String> missingInformation = new ArrayList<>();
         List<Long> validDepartmentIds = new ArrayList<>();
+        List<String> validDepartmentNames = new ArrayList<>();
         boolean invalidDepartment = false;
         if (raw.departmentIds() != null) {
             for (Long departmentId : new LinkedHashSet<>(raw.departmentIds())) {
@@ -111,7 +118,13 @@ public class TriageService {
                 }
                 Optional<Department> department = departments.findById(departmentId);
                 if (department.isPresent() && department.get().isActive()) {
+                    String name = department.get().getName();
+                    if (name == null || name.isBlank()) {
+                        invalidDepartment = true;
+                        continue;
+                    }
                     validDepartmentIds.add(departmentId);
+                    validDepartmentNames.add(name.strip());
                 } else {
                     invalidDepartment = true;
                 }
@@ -121,22 +134,23 @@ public class TriageService {
         if (!validUrgency) {
             urgency = "ROUTINE";
             confidence = 0.0;
-            missingInformation.add("模型返回的紧急程度无效，已按普通咨询处理，请线下确认。");
+            missingInformation.add(INVALID_URGENCY_GUIDANCE);
         }
         if (invalidDepartment) {
-            missingInformation.add("模型建议的部分科室不存在或已停用，请补充信息并重新确认。");
+            missingInformation.add(INVALID_DEPARTMENT_GUIDANCE);
         }
         if (confidence < MINIMUM_CONFIDENCE) {
             validDepartmentIds.clear();
-            missingInformation.add(CONSERVATIVE_GUIDANCE);
-        } else if (validDepartmentIds.isEmpty()) {
+            validDepartmentNames.clear();
+            missingInformation.add(MISSING_INFORMATION_PROMPT);
+        } else if (validDepartmentIds.isEmpty() && !invalidDepartment) {
             missingInformation.add(CONSERVATIVE_GUIDANCE);
         }
 
         return new TriageResult(
             List.copyOf(validDepartmentIds),
             urgency,
-            List.copyOf(reasons),
+            departmentReason(validDepartmentNames),
             List.copyOf(missingInformation),
             confidence,
             false
@@ -146,6 +160,13 @@ public class TriageService {
     private static TriageResult emergencyResult(String reason, double confidence) {
         return new TriageResult(List.of(), "EMERGENCY", List.of(reason), List.of(),
             clampConfidence(confidence), true);
+    }
+
+    private static List<String> departmentReason(List<String> departmentNames) {
+        if (departmentNames.isEmpty()) {
+            return List.of();
+        }
+        return List.of(DEPARTMENT_REASON_TEMPLATE.formatted(String.join("、", departmentNames)));
     }
 
     private String availableDepartments() {
@@ -193,17 +214,6 @@ public class TriageService {
             return 0.0;
         }
         return Math.max(0.0, Math.min(1.0, confidence));
-    }
-
-    private static List<String> cleanStrings(List<String> values, String unsafeFallback) {
-        if (values == null) {
-            return new ArrayList<>();
-        }
-        return values.stream()
-            .filter(value -> value != null && !value.isBlank())
-            .map(value -> ModelTextPolicy.sanitize(value, unsafeFallback))
-            .distinct()
-            .collect(Collectors.toCollection(ArrayList::new));
     }
 
     private static String currentPatientId() {

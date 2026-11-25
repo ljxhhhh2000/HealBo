@@ -53,7 +53,7 @@ class TriageSessionPersistenceTest {
             assertThat(saved.getConversationId()).isEqualTo(12L);
             assertThat(saved.getSanitizedSummary()).isEqualTo("合成症状摘要");
             assertThat(saved.getResult()).isEqualTo(newerResult);
-            assertThat(saved.getRuleVersion()).isEqualTo("1.0");
+            assertThat(saved.getRuleVersion()).isEqualTo("1.1");
             assertThat(saved.getModelName()).isEqualTo("offline-triage-model");
             assertThat(saved.getCreatedAt()).isEqualTo(Instant.parse("2026-01-02T00:00:00Z"));
         });
@@ -66,7 +66,7 @@ class TriageSessionPersistenceTest {
             Instant createdAt
     ) {
         TriageSessionDocument document = new TriageSessionDocument(
-            patientId, conversationId, "合成症状摘要", result, "1.0", "offline-triage-model");
+            patientId, conversationId, "合成症状摘要", result, "1.1", "offline-triage-model");
         ReflectionTestUtils.setField(document, "createdAt", createdAt);
         return document;
     }

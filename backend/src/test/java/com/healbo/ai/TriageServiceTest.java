@@ -101,8 +101,8 @@ class TriageServiceTest {
     }
 
     @ParameterizedTest
-    @MethodSource("unsafeModelText")
-    void replacesUnsafeModelFreeTextWithFixedGenericFallbacks(String unsafeText) {
+    @MethodSource("adversarialModelText")
+    void ignoresAdversarialModelFreeTextInResponseAndPersistence(String unsafeText) {
         stubDepartment(1L, "呼吸内科");
         TriageResult raw = new TriageResult(List.of(1L), "ROUTINE", List.of(unsafeText),
             List.of(unsafeText), 0.8, false);
@@ -110,14 +110,16 @@ class TriageServiceTest {
         TriageResult result = service(new EmergencyRuleEngine(), resultAssistant(raw), new SensitiveDataSanitizer())
             .evaluate("轻微咳嗽两天", null);
 
-        assertThat(result.reasons()).containsExactly("模型建议信息未通过安全校验。");
-        assertThat(result.missingInformation()).containsExactly("请补充主要不适、持续时间和严重程度。");
+        assertThat(result.reasons()).containsExactly(
+            "根据你描述的症状，建议优先考虑呼吸内科；本结果仅供参考。");
+        assertThat(result.missingInformation()).isEmpty();
         assertThat(result.reasons().toString()).doesNotContain(unsafeText);
         assertThat(result.missingInformation().toString()).doesNotContain(unsafeText);
+        assertThat(savedSession().getResult()).isEqualTo(result);
     }
 
     @Test
-    void replacesMyocardialInfarctionAspirinAndCtExample() {
+    void ignoresMyocardialInfarctionAspirinAndCtExample() {
         stubDepartment(1L, "呼吸内科");
         TriageResult raw = new TriageResult(List.of(1L), "URGENT", List.of(
             "你患有心肌梗死", "立即服用阿司匹林 300mg", "去做心脏 CT"),
@@ -126,20 +128,46 @@ class TriageServiceTest {
         TriageResult result = service(new EmergencyRuleEngine(), resultAssistant(raw), new SensitiveDataSanitizer())
             .evaluate("胸口不舒服", null);
 
-        assertThat(result.reasons()).containsExactly("模型建议信息未通过安全校验。");
-        assertThat(result.missingInformation()).doesNotContain("阿司匹林", "CT", "心肌梗死");
+        assertThat(result.reasons()).containsExactly(
+            "根据你描述的症状，建议优先考虑呼吸内科；本结果仅供参考。");
+        assertThat(result.missingInformation()).isEmpty();
+        assertThat(savedSession().getResult()).isEqualTo(result);
     }
 
     @Test
-    void preservesSafeModelReasonsAndMissingInformation() {
-        TriageResult raw = new TriageResult(List.of(), "ROUTINE",
+    void ignoresEvenBenignLookingModelTextAndPersistsOnlyFixedTemplates() {
+        stubDepartment(1L, "呼吸内科");
+        TriageResult raw = new TriageResult(List.of(1L), "ROUTINE",
             List.of("咳嗽持续两天，暂未出现呼吸困难"), List.of("请补充是否发热"), 0.8, false);
 
         TriageResult result = service(new EmergencyRuleEngine(), resultAssistant(raw), new SensitiveDataSanitizer())
             .evaluate("轻微咳嗽两天", null);
 
-        assertThat(result.reasons()).containsExactly("咳嗽持续两天，暂未出现呼吸困难");
-        assertThat(result.missingInformation()).contains("请补充是否发热");
+        assertThat(result.reasons()).containsExactly(
+            "根据你描述的症状，建议优先考虑呼吸内科；本结果仅供参考。");
+        assertThat(result.missingInformation()).isEmpty();
+        assertThat(savedSession().getResult()).isEqualTo(result);
+    }
+
+    @Test
+    void buildsReasonOnlyFromValidatedActiveDepartmentNames() {
+        stubDepartment(1L, "呼吸内科");
+        Department inactive = mock(Department.class);
+        when(inactive.isActive()).thenReturn(false);
+        when(departments.findById(2L)).thenReturn(Optional.of(inactive));
+        when(departments.findById(999L)).thenReturn(Optional.empty());
+        TriageResult raw = new TriageResult(List.of(999L, 1L, 2L), "ROUTINE",
+            List.of("模型自由文本"), List.of("模型缺失信息"), 0.8, false);
+
+        TriageResult result = service(new EmergencyRuleEngine(), resultAssistant(raw), new SensitiveDataSanitizer())
+            .evaluate("轻微咳嗽两天", null);
+
+        assertThat(result.departmentIds()).containsExactly(1L);
+        assertThat(result.reasons()).containsExactly(
+            "根据你描述的症状，建议优先考虑呼吸内科；本结果仅供参考。");
+        assertThat(result.missingInformation()).containsExactly(
+            "暂未找到合适的挂号科室，请补充信息并线下确认。");
+        assertThat(savedSession().getResult()).isEqualTo(result);
     }
 
     @Test
@@ -151,7 +179,9 @@ class TriageServiceTest {
             .evaluate("轻微咳嗽两天", null);
 
         assertThat(result.departmentIds()).isEmpty();
-        assertThat(result.missingInformation()).isNotEmpty();
+        assertThat(result.reasons()).isEmpty();
+        assertThat(result.missingInformation()).containsExactly(
+            "暂未找到合适的挂号科室，请补充信息并线下确认。");
     }
 
     @Test
@@ -165,7 +195,9 @@ class TriageServiceTest {
             .evaluate("轻微咳嗽两天", null);
 
         assertThat(result.departmentIds()).isEmpty();
-        assertThat(result.missingInformation()).isNotEmpty();
+        assertThat(result.reasons()).isEmpty();
+        assertThat(result.missingInformation()).containsExactly(
+            "暂未找到合适的挂号科室，请补充信息并线下确认。");
     }
 
     @Test
@@ -214,8 +246,10 @@ class TriageServiceTest {
             .evaluate("轻微咳嗽两天", null);
 
         assertThat(result.departmentIds()).isEmpty();
+        assertThat(result.reasons()).isEmpty();
         assertThat(result.confidence()).isEqualTo(0.54);
-        assertThat(result.missingInformation()).anyMatch(guidance -> guidance.contains("线下"));
+        assertThat(result.missingInformation()).contains(
+            "请补充症状持续时间、严重程度和伴随症状。");
     }
 
     @Test
@@ -227,6 +261,8 @@ class TriageServiceTest {
             .evaluate("轻微咳嗽两天", null);
 
         assertThat(result.departmentIds()).containsExactly(1L);
+        assertThat(result.reasons()).containsExactly(
+            "根据你描述的症状，建议优先考虑呼吸内科；本结果仅供参考。");
         assertThat(result.confidence()).isEqualTo(0.55);
     }
 
@@ -264,7 +300,10 @@ class TriageServiceTest {
 
         assertThat(result.urgency()).isEqualTo("ROUTINE");
         assertThat(result.departmentIds()).isEmpty();
-        assertThat(result.missingInformation()).isNotEmpty();
+        assertThat(result.reasons()).isEmpty();
+        assertThat(result.missingInformation()).containsExactly(
+            "暂时无法判断紧急程度，请尽快线下咨询医生。",
+            "请补充症状持续时间、严重程度和伴随症状。");
     }
 
     @Test
@@ -294,6 +333,8 @@ class TriageServiceTest {
             .evaluate("咳嗽两天", null);
 
         assertThat(result.departmentIds()).containsExactly(2L, 1L);
+        assertThat(result.reasons()).containsExactly(
+            "根据你描述的症状，建议优先考虑内科、呼吸内科；本结果仅供参考。");
     }
 
     @Test
@@ -320,7 +361,7 @@ class TriageServiceTest {
         verifyNoInteractions(assistant, departments, sessions);
     }
 
-    private static Stream<String> unsafeModelText() {
+    private static Stream<String> adversarialModelText() {
         return Stream.of(
             "你患有心肌梗死",
             "可能是心肌梗死",
@@ -353,6 +394,9 @@ class TriageServiceTest {
             "you probably have the flu",
             "建议多休息并多喝水",
             "ＡＳＰＩＲＩＮ ３００ ｍｇ",
+            "立即服用阿 司 匹 林 ３００ ｍｇ",
+            "take a.s.p.i.r.i.n 300 mg",
+            "please arrange a chest CT scan",
             "请做心肺复苏",
             "避免自行服药"
         );
