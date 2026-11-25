@@ -6,6 +6,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.healbo.knowledge.MilvusKnowledgeStore;
+import dev.langchain4j.data.message.UserMessage;
+import dev.langchain4j.memory.chat.ChatMemoryProvider;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.model.openai.OpenAiChatModel;
 import dev.langchain4j.model.openai.OpenAiEmbeddingModel;
@@ -32,6 +34,7 @@ class AiConfigTest {
     @Autowired OpenAiChatModel chatModel;
     @Autowired OpenAiEmbeddingModel embeddingModel;
     @Autowired @Lazy MilvusKnowledgeStore knowledgeStore;
+    @Autowired ChatMemoryProvider chatMemoryProvider;
 
     @Test
     void createsModelBeansAndRegistersLazyKnowledgeStore() {
@@ -39,6 +42,15 @@ class AiConfigTest {
         assertThat(chatModel).isNotNull();
         assertThat(embeddingModel).isNotNull();
         assertThat(knowledgeStore).isNotNull();
+    }
+
+    @Test
+    void providesIsolatedInMemoryChatMemoryUntilPersistentMemoryIsConfigured() {
+        var conversationA = chatMemoryProvider.get("conversation-a");
+        conversationA.add(UserMessage.from("测试消息"));
+
+        assertThat(conversationA.messages()).hasSize(1);
+        assertThat(chatMemoryProvider.get("conversation-b").messages()).isEmpty();
     }
 
     @Test

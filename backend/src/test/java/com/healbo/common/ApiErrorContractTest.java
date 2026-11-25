@@ -12,6 +12,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.healbo.hospital.DepartmentRepository;
 import com.healbo.hospital.DoctorRepository;
 import com.healbo.identity.UserRepository;
+import com.healbo.knowledge.KnowledgeChunkRepository;
 import com.healbo.knowledge.KnowledgeDocumentRepository;
 import com.healbo.knowledge.KnowledgeIndexService;
 import jakarta.servlet.RequestDispatcher;
@@ -67,6 +68,9 @@ class ApiErrorContractTest {
 
     @MockitoBean
     private DoctorRepository doctors;
+
+    @MockitoBean
+    private KnowledgeChunkRepository knowledgeChunks;
 
     @MockitoBean
     private KnowledgeDocumentRepository knowledgeDocuments;
