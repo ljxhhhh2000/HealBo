@@ -34,9 +34,24 @@ class SensitiveDataSanitizerTest {
     }
 
     @Test
-    void hidesUnpunctuatedNameWhilePreservingFollowingSymptoms() {
+    void hidesAmbiguousUnpunctuatedIntroductionInsteadOfGuessingNameBoundary() {
         assertThat(sanitizer.sanitize("我叫张三最近胃部不适"))
-            .isEqualTo("[姓名已隐藏]最近胃部不适");
+            .isEqualTo("[内容可能包含姓名，已隐藏]");
+    }
+
+    @Test
+    void doesNotTurnSkinItchingIntoMalformedRedactedSymptomText() {
+        String sanitized = sanitizer.sanitize("我叫张三皮肤痒");
+
+        assertThat(sanitized).isEqualTo("[内容可能包含姓名，已隐藏]")
+            .doesNotContain("[姓名已隐藏]痒");
+    }
+
+    @Test
+    void preservesEyePainWhenThereIsNoNameIntroduction() {
+        assertThat(sanitizer.sanitize("眼睛疼"))
+            .isEqualTo("眼睛疼")
+            .contains("眼睛");
     }
 
     @Test
@@ -54,21 +69,21 @@ class SensitiveDataSanitizerTest {
     }
 
     @Test
-    void hidesNamePrefixWithoutDiscardingRemainingSymptoms() {
+    void hidesWholeAmbiguousIntroductionWithExtraHanCharacters() {
         assertThat(sanitizer.sanitize("我叫欧阳娜娜啊，想预约内科。"))
-            .isEqualTo("[姓名已隐藏]啊，想预约内科。");
+            .isEqualTo("[内容可能包含姓名，已隐藏]");
     }
 
     @Test
-    void hidesUnpunctuatedNameWithSentencePunctuationAndPreservesSymptoms() {
+    void hidesAmbiguousUnpunctuatedIntroductionWithSentencePunctuation() {
         assertThat(sanitizer.sanitize("我叫张三最近胃部不适。"))
-            .isEqualTo("[姓名已隐藏]最近胃部不适。");
+            .isEqualTo("[内容可能包含姓名，已隐藏]");
     }
 
     @Test
-    void hidesUnpunctuatedNameBeforeLaterAppointmentPunctuation() {
+    void hidesWholeAmbiguousIntroductionBeforeLaterAppointmentPunctuation() {
         assertThat(sanitizer.sanitize("我叫张三最近胃部不适，想预约内科。"))
-            .isEqualTo("[姓名已隐藏]最近胃部不适，想预约内科。");
+            .isEqualTo("[内容可能包含姓名，已隐藏]");
     }
 
     @Test

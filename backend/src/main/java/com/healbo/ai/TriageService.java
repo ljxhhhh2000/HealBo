@@ -1,5 +1,7 @@
 package com.healbo.ai;
 
+import com.healbo.conversation.ConversationDocument;
+import com.healbo.conversation.ConversationRepository;
 import com.healbo.conversation.TriageSessionDocument;
 import com.healbo.conversation.TriageSessionRepository;
 import com.healbo.hospital.Department;
@@ -10,12 +12,14 @@ import com.healbo.support.StaffHelpRequestDetector;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -41,10 +45,14 @@ public class TriageService {
         "根据你描述的症状，建议优先考虑%s；本结果仅供参考。";
     private static final String EMERGENCY_GUIDANCE =
         "检测到可能危及生命的症状，请立即拨打 120 或前往急诊，不要继续自助挂号。";
+    private static final String HANDOFF_RECORDED =
+        "已记录人工协助工单，但不保证会有人工回复，也不保证响应时间。";
+    private static final String HANDOFF_STORAGE_FAILED = "暂时无法记录人工协助工单。";
 
     private final EmergencyRuleEngine rules;
     private final TriageAssistant assistant;
     private final DepartmentRepository departments;
+    private final ConversationRepository conversations;
     private final TriageSessionRepository sessions;
     private final SensitiveDataSanitizer sanitizer;
     private final ModelCallLogger modelLogger;
@@ -54,6 +62,7 @@ public class TriageService {
             EmergencyRuleEngine rules,
             TriageAssistant assistant,
             DepartmentRepository departments,
+            ConversationRepository conversations,
             TriageSessionRepository sessions,
             SensitiveDataSanitizer sanitizer,
             ModelCallLogger modelLogger,
@@ -62,33 +71,40 @@ public class TriageService {
         this.rules = rules;
         this.assistant = assistant;
         this.departments = departments;
+        this.conversations = conversations;
         this.sessions = sessions;
         this.sanitizer = sanitizer;
         this.modelLogger = modelLogger;
         this.handoffTickets = handoffTickets;
     }
 
-    public TriageResult evaluate(String symptoms, Long conversationId) {
+    public TriageResponse evaluate(String symptoms, Long conversationId) {
         return evaluate(symptoms, conversationId, currentPatientId());
     }
 
-    public TriageResult evaluate(String symptoms, Long conversationId, String patientId) {
+    public TriageResponse evaluate(String symptoms, Long conversationId, String patientId) {
         if (symptoms == null || symptoms.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Symptoms are required");
         }
+        validateConversationOwnership(conversationId, patientId);
 
         String traceId = TraceUtils.currentTraceId();
         EmergencyRule emergency = rules.evaluate(symptoms);
         if (emergency.emergency()) {
+            String handoffMessage = null;
             if (StaffHelpRequestDetector.requestsStaffHelp(symptoms)) {
-                createHandoffBestEffort(patientId, conversationId, EXPLICIT_STAFF_REQUEST, traceId);
+                handoffMessage = createHandoffBestEffort(patientId, conversationId,
+                    EXPLICIT_STAFF_REQUEST, traceId);
             }
             TriageResult result = emergencyResult(emergency.message(), 1.0);
             persistBestEffort(patientId, conversationId, EMERGENCY_SUMMARY, result, "not-called", traceId);
-            return result;
+            return new TriageResponse(result, handoffMessage);
         }
 
         String sanitized = sanitizer.sanitize(symptoms.trim());
+        if (SensitiveDataSanitizer.AMBIGUOUS_NAME_REDACTION.equals(sanitized)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请去掉姓名后重新提交症状");
+        }
         if (sanitized.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Symptoms are required");
         }
@@ -109,17 +125,29 @@ public class TriageService {
         modelLogger.log(patientId, traceId, "TRIAGE", resolvedModelName, PROMPT_VERSION,
             elapsedMs(startedAt), true, 0, null);
         TriageResult result = normalize(raw);
+        String handoffMessage = null;
         if (StaffHelpRequestDetector.requestsStaffHelp(sanitized)) {
             String reason = result.confidence() < MINIMUM_CONFIDENCE
                 ? LOW_CONFIDENCE_HUMAN_HELP : EXPLICIT_STAFF_REQUEST;
-            createHandoffBestEffort(patientId, conversationId, reason, traceId);
+            handoffMessage = createHandoffBestEffort(patientId, conversationId, reason, traceId);
         }
         if (result.requiresEmergencyCare()) {
             persistBestEffort(patientId, conversationId, sanitized, result, resolvedModelName, traceId);
         } else {
             persist(patientId, conversationId, sanitized, result, resolvedModelName);
         }
-        return result;
+        return new TriageResponse(result, handoffMessage);
+    }
+
+    private void validateConversationOwnership(Long conversationId, String patientId) {
+        if (conversationId == null) {
+            return;
+        }
+        ConversationDocument conversation = conversations.findById(conversationId.toString())
+            .orElseThrow(() -> new NoSuchElementException("Conversation not found"));
+        if (patientId == null || !patientId.equals(conversation.getPatientId())) {
+            throw new AccessDeniedException("Access denied");
+        }
     }
 
     private TriageResult normalize(TriageResult raw) {
@@ -210,7 +238,7 @@ public class TriageService {
             .collect(Collectors.joining("\n", "- ", ""));
     }
 
-    private void createHandoffBestEffort(
+    private String createHandoffBestEffort(
             String patientId,
             Long conversationId,
             String reason,
@@ -218,8 +246,10 @@ public class TriageService {
     ) {
         try {
             handoffTickets.create(patientId, conversationId == null ? null : conversationId.toString(), reason);
+            return HANDOFF_RECORDED;
         } catch (RuntimeException exception) {
             logger.warn("handoff_ticket_failed traceId={} operation=TRIAGE", safeTrace(traceId));
+            return HANDOFF_STORAGE_FAILED;
         }
     }
 

@@ -104,6 +104,9 @@ public class ChatService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Message content is required");
         }
         String sanitized = sanitizer.sanitize(content.trim());
+        if (SensitiveDataSanitizer.AMBIGUOUS_NAME_REDACTION.equals(sanitized)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请去掉姓名后重新提交消息内容");
+        }
         if (sanitized.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Message content is required");
         }

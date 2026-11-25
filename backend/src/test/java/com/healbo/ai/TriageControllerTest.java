@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.healbo.common.ApiErrorWriter;
 import com.healbo.common.GlobalExceptionHandler;
+import com.healbo.conversation.ConversationRepository;
 import com.healbo.conversation.TriageSessionRepository;
 import com.healbo.hospital.DepartmentRepository;
 import com.healbo.identity.CurrentUser;
@@ -35,19 +36,41 @@ class TriageControllerTest {
         when(rateLimiter.tryAcquire("synthetic-patient-1")).thenReturn(true);
         TriageResult expected = new TriageResult(
             List.of(1L), "ROUTINE", List.of("症状较轻"), List.of(), 0.8, false);
-        when(service.evaluate("轻微咳嗽两天", 12L, "synthetic-patient-1")).thenReturn(expected);
+        when(service.evaluate("轻微咳嗽两天", 12L, "synthetic-patient-1")).thenReturn(
+            new TriageResponse(expected, null));
 
         mvc.perform(post("/api/triage/evaluate")
                 .principal(authentication())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"symptoms\":\"轻微咳嗽两天\",\"conversationId\":12}"))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.departmentIds[0]").value(1))
-            .andExpect(jsonPath("$.urgency").value("ROUTINE"))
-            .andExpect(jsonPath("$.requiresEmergencyCare").value(false));
+            .andExpect(jsonPath("$.result", org.hamcrest.Matchers.aMapWithSize(6)))
+            .andExpect(jsonPath("$.result.departmentIds[0]").value(1))
+            .andExpect(jsonPath("$.result.urgency").value("ROUTINE"))
+            .andExpect(jsonPath("$.result.requiresEmergencyCare").value(false))
+            .andExpect(jsonPath("$.handoffMessage").value(org.hamcrest.Matchers.nullValue()));
 
         verify(rateLimiter).tryAcquire("synthetic-patient-1");
         verify(service).evaluate("轻微咳嗽两天", 12L, "synthetic-patient-1");
+    }
+
+    @Test
+    void exposesHandoffAcknowledgmentAlongsideUnchangedTriageResult() throws Exception {
+        when(rateLimiter.tryAcquire("synthetic-patient-1")).thenReturn(true);
+        TriageResult expected = new TriageResult(
+            List.of(), "EMERGENCY", List.of("请立即拨打 120"), List.of(), 1.0, true);
+        String handoffMessage = "已记录人工协助工单，但不保证会有人工回复，也不保证响应时间。";
+        when(service.evaluate("胸痛，请帮我联系人工", null, "synthetic-patient-1"))
+            .thenReturn(new TriageResponse(expected, handoffMessage));
+
+        mvc.perform(post("/api/triage/evaluate")
+                .principal(authentication())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"symptoms\":\"胸痛，请帮我联系人工\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.result", org.hamcrest.Matchers.aMapWithSize(6)))
+            .andExpect(jsonPath("$.result.urgency").value("EMERGENCY"))
+            .andExpect(jsonPath("$.handoffMessage").value(handoffMessage));
     }
 
     @Test
@@ -79,7 +102,8 @@ class TriageControllerTest {
         when(rateLimiter.tryAcquire("synthetic-patient-1")).thenReturn(false);
         TriageAssistant assistant = mock(TriageAssistant.class);
         TriageService emergencyService = new TriageService(new EmergencyRuleEngine(), assistant,
-            mock(DepartmentRepository.class), mock(TriageSessionRepository.class), new SensitiveDataSanitizer(),
+            mock(DepartmentRepository.class), mock(ConversationRepository.class),
+            mock(TriageSessionRepository.class), new SensitiveDataSanitizer(),
             mock(ModelCallLogger.class), mock(HandoffTicketService.class));
         MockMvc emergencyMvc = mvc(emergencyService);
 
@@ -88,9 +112,9 @@ class TriageControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"symptoms\":\"severe chest pain\"}"))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.urgency").value("EMERGENCY"))
-            .andExpect(jsonPath("$.requiresEmergencyCare").value(true))
-            .andExpect(jsonPath("$.reasons[0]").value(org.hamcrest.Matchers.containsString("120")));
+            .andExpect(jsonPath("$.result.urgency").value("EMERGENCY"))
+            .andExpect(jsonPath("$.result.requiresEmergencyCare").value(true))
+            .andExpect(jsonPath("$.result.reasons[0]").value(org.hamcrest.Matchers.containsString("120")));
 
         verifyNoInteractions(assistant, rateLimiter);
     }

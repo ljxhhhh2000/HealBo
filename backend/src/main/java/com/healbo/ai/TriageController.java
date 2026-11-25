@@ -29,7 +29,7 @@ public class TriageController {
     public record EvaluateRequest(@NotBlank String symptoms, Long conversationId) {}
 
     @PostMapping("/evaluate")
-    public TriageResult evaluate(@Valid @RequestBody EvaluateRequest request, Authentication authentication) {
+    public TriageResponse evaluate(@Valid @RequestBody EvaluateRequest request, Authentication authentication) {
         String patientId = patientId(authentication);
         boolean emergency = rules.evaluate(request.symptoms()).emergency();
         if (!emergency && !rateLimiter.tryAcquire(patientId)) {

@@ -145,6 +145,22 @@ class ChatServiceTest {
     }
 
     @Test
+    void ambiguousNameIntroductionRequiresResubmissionBeforeModelOrPersistence() {
+        when(answers.answer(anyString(), isNull(), eq("c1"), any(), any(), eq("patient-current")))
+            .thenReturn(new GroundedAnswer("没有找到可靠资料。", List.of(), "trace-ambiguous"));
+
+        assertThatThrownBy(() -> service.sendMessage("c1", "patient-current", "我叫张三皮肤痒"))
+            .isInstanceOf(ResponseStatusException.class)
+            .satisfies(exception -> {
+                ResponseStatusException status = (ResponseStatusException) exception;
+                assertThat(status.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+                assertThat(status.getReason()).isEqualTo("请去掉姓名后重新提交消息内容");
+            });
+
+        verifyNoInteractions(answers, messages, modelLogger, handoffTickets);
+    }
+
+    @Test
     void usesPerCallHospitalToolProviderAndUpdatesLatestModelAssistantMetadata() {
         List<AnswerSource> sources = List.of(new AnswerSource("Guide", 2, "chunk-1"));
         when(answers.answer(anyString(), isNull(), eq("c1"), any(), any(), eq("patient-current"))).thenAnswer(invocation -> {
