@@ -35,8 +35,10 @@ import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.memory.chat.ChatMemoryProvider;
+import dev.langchain4j.service.output.OutputParsingException;
 import dev.langchain4j.service.tool.ToolProvider;
 import dev.langchain4j.service.tool.ToolProviderRequest;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -237,6 +239,8 @@ class ChatServiceTest {
 
     private static Stream<Arguments> nonTransientFailures() {
         return Stream.of(
+            Arguments.of("parsing", new OutputParsingException(
+                "invalid model output", new IOException("read failed"))),
             Arguments.of("parsing", new NumberFormatException("invalid version")),
             Arguments.of("tool", new IllegalStateException("tool execution failed")),
             Arguments.of("memory", new IllegalStateException("memory unavailable")),

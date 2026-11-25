@@ -86,18 +86,26 @@ public class TriageService {
         if (symptoms == null || symptoms.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Symptoms are required");
         }
-        validateConversationOwnership(conversationId, patientId);
-
         String traceId = TraceUtils.currentTraceId();
         EmergencyRule emergency = rules.evaluate(symptoms);
+        Long linkedConversationId = conversationId;
         if (emergency.emergency()) {
+            linkedConversationId = linkedConversationForEmergency(conversationId, patientId, traceId);
             String handoffMessage = null;
             if (StaffHelpRequestDetector.requestsStaffHelp(symptoms)) {
-                handoffMessage = createHandoffBestEffort(patientId, conversationId,
+                handoffMessage = createHandoffBestEffort(patientId, linkedConversationId,
                     EXPLICIT_STAFF_REQUEST, traceId);
             }
             TriageResult result = emergencyResult(emergency.message(), 1.0);
-            persistBestEffort(patientId, conversationId, EMERGENCY_SUMMARY, result, "not-called", traceId);
+            persistBestEffort(patientId, linkedConversationId, EMERGENCY_SUMMARY, result, "not-called", traceId);
+            return new TriageResponse(result, handoffMessage);
+        }
+
+        validateConversationOwnership(conversationId, patientId);
+        if (StaffHelpRequestDetector.requestsImmediateStaffHelp(symptoms)) {
+            TriageResult result = new TriageResult(List.of(), "ROUTINE", List.of(), List.of(), 0.0, false);
+            String handoffMessage = createHandoffBestEffort(patientId, linkedConversationId,
+                EXPLICIT_STAFF_REQUEST, traceId);
             return new TriageResponse(result, handoffMessage);
         }
 
@@ -137,6 +145,20 @@ public class TriageService {
             persist(patientId, conversationId, sanitized, result, resolvedModelName);
         }
         return new TriageResponse(result, handoffMessage);
+    }
+
+    private Long linkedConversationForEmergency(Long conversationId, String patientId, String traceId) {
+        if (conversationId == null) {
+            return null;
+        }
+        try {
+            validateConversationOwnership(conversationId, patientId);
+            return conversationId;
+        } catch (RuntimeException exception) {
+            logger.warn("event=emergency_conversation_linkage_failed traceId={} operation=TRIAGE",
+                safeTrace(traceId));
+            return null;
+        }
     }
 
     private void validateConversationOwnership(Long conversationId, String patientId) {

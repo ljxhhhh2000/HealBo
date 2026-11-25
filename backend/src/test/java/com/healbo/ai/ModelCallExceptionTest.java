@@ -9,6 +9,7 @@ import dev.langchain4j.exception.NonRetriableException;
 import dev.langchain4j.exception.RateLimitException;
 import dev.langchain4j.exception.RetriableException;
 import dev.langchain4j.exception.TimeoutException;
+import dev.langchain4j.service.output.OutputParsingException;
 import java.io.IOException;
 import java.net.ConnectException;
 import java.net.SocketException;
@@ -65,11 +66,56 @@ class ModelCallExceptionTest {
     }
 
     @Test
+    void outputParsingFailureWithIoCauseIsNotRetryable() {
+        ModelCallException exception = new ModelCallException(
+            "parse failed", new OutputParsingException("invalid model output", new IOException("read failed")));
+
+        assertThat(exception.isRetryable()).isFalse();
+    }
+
+    @ParameterizedTest
+    @MethodSource("nonTransientFailuresWithIoCause")
+    void parsingToolMemoryAndValidationTypesOverrideNestedIoCause(RuntimeException failure) {
+        ModelCallException exception = new ModelCallException(
+            "operation failed", new IllegalStateException("provider wrapper", failure));
+
+        assertThat(exception.isRetryable()).isFalse();
+    }
+
+    private static Stream<RuntimeException> nonTransientFailuresWithIoCause() {
+        IOException ioCause = new IOException("read failed");
+        return Stream.of(
+            new OutputParsingException("invalid model output", ioCause),
+            new ToolExecutionException(ioCause),
+            new ChatMemoryException(ioCause),
+            new ValidationException(ioCause)
+        );
+    }
+
+    @Test
     void explicitNonRetriableCauseOverridesNestedTransportCause() {
         ModelCallException exception = new ModelCallException(
             "invalid request", new NonRetriableException("non-retriable", new SocketTimeoutException("timeout")));
 
         assertThat(exception.isRetryable()).isFalse();
+    }
+
+    private static class ToolExecutionException extends RuntimeException {
+        ToolExecutionException(Throwable cause) {
+            super(cause);
+        }
+    }
+
+    private static class ChatMemoryException extends RuntimeException {
+        ChatMemoryException(Throwable cause) {
+            super(cause);
+        }
+    }
+
+    private static class ValidationException extends RuntimeException {
+        ValidationException(Throwable cause) {
+            super(cause);
+        }
     }
 
     @Test

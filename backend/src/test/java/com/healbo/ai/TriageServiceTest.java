@@ -32,6 +32,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.slf4j.MDC;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -63,7 +64,7 @@ class TriageServiceTest {
         ConversationDocument otherPatientsConversation = conversation("synthetic-patient-2");
         when(conversations.findById("42")).thenReturn(Optional.of(otherPatientsConversation));
 
-        assertThatThrownBy(() -> service.evaluate("胸痛并且呼吸困难，请帮我联系人工", 42L, PATIENT_ID))
+        assertThatThrownBy(() -> service.evaluate("轻微咳嗽，请帮我联系人工", 42L, PATIENT_ID))
             .isInstanceOf(AccessDeniedException.class);
 
         verifyNoInteractions(assistant, departments, sessions, handoffTickets);
@@ -75,8 +76,21 @@ class TriageServiceTest {
         TriageService service = service(new EmergencyRuleEngine(), assistant, new SensitiveDataSanitizer());
         when(conversations.findById("42")).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.evaluate("胸痛并且呼吸困难，请帮我联系人工", 42L, PATIENT_ID))
+        assertThatThrownBy(() -> service.evaluate("轻微咳嗽，请帮我联系人工", 42L, PATIENT_ID))
             .isInstanceOf(NoSuchElementException.class);
+
+        verifyNoInteractions(assistant, departments, sessions, handoffTickets);
+    }
+
+    @Test
+    void nonEmergencyConversationRepositoryFailureRemainsStrict() {
+        TriageAssistant assistant = mock(TriageAssistant.class);
+        TriageService service = service(new EmergencyRuleEngine(), assistant, new SensitiveDataSanitizer());
+        when(conversations.findById("42")).thenThrow(new IllegalStateException("Mongo unavailable"));
+
+        assertThatThrownBy(() -> service.evaluate("轻微咳嗽，请帮我联系人工", 42L, PATIENT_ID))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessage("Mongo unavailable");
 
         verifyNoInteractions(assistant, departments, sessions, handoffTickets);
     }
@@ -92,6 +106,80 @@ class TriageServiceTest {
         assertThat(response.handoffMessage()).isEqualTo(
             "已记录人工协助工单，但不保证会有人工回复，也不保证响应时间。");
         verify(handoffTickets).create(PATIENT_ID, "42", "EXPLICIT_STAFF_REQUEST");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"我需要人工帮助", "转人工"})
+    void explicitStaffHelpBeforeModelReturnsSafeNoDepartmentResultAndOneTicket(String symptoms) {
+        TriageAssistant assistant = mock(TriageAssistant.class);
+        TriageService service = service(new EmergencyRuleEngine(), assistant, new SensitiveDataSanitizer());
+
+        TriageResponse response = service.evaluate(symptoms, 42L, PATIENT_ID);
+
+        assertThat(response.result()).isEqualTo(new TriageResult(
+            List.of(), "ROUTINE", List.of(), List.of(), 0.0, false));
+        assertThat(response.handoffMessage()).isEqualTo(
+            "已记录人工协助工单，但不保证会有人工回复，也不保证响应时间。");
+        verifyNoInteractions(assistant, departments, sessions, modelLogger);
+        verify(conversations).findById("42");
+        verify(handoffTickets).create(PATIENT_ID, "42", "EXPLICIT_STAFF_REQUEST");
+    }
+
+    @Test
+    void conversationRepositoryFailureDoesNotSuppressEmergencyGuidanceOrLinkRecords() {
+        TriageAssistant assistant = mock(TriageAssistant.class);
+        TriageService service = service(new EmergencyRuleEngine(), assistant, new SensitiveDataSanitizer());
+        when(conversations.findById("42")).thenThrow(new IllegalStateException("Mongo unavailable"));
+
+        TriageResponse response = service.evaluate("胸痛并且呼吸困难，请帮我联系人工", 42L, PATIENT_ID);
+
+        assertThat(response.result().requiresEmergencyCare()).isTrue();
+        assertThat(response.result().departmentIds()).isEmpty();
+        assertThat(response.result().reasons()).containsExactly(
+            "检测到可能危及生命的症状，请立即拨打 120 或前往急诊，不要继续自助挂号。");
+        assertThat(response.handoffMessage()).isEqualTo(
+            "已记录人工协助工单，但不保证会有人工回复，也不保证响应时间。");
+        verifyNoInteractions(assistant, departments);
+        verify(handoffTickets).create(PATIENT_ID, null, "EXPLICIT_STAFF_REQUEST");
+        TriageSessionDocument saved = savedSession();
+        assertThat(saved.getConversationId()).isNull();
+        assertThat(saved.getPatientId()).isEqualTo(PATIENT_ID);
+        assertThat(saved.getSanitizedSummary()).isEqualTo("[紧急症状，原文未保存]");
+    }
+
+    @Test
+    void crossPatientEmergencyDoesNotLinkConversationOrSuppressGuidance() {
+        TriageAssistant assistant = mock(TriageAssistant.class);
+        TriageService service = service(new EmergencyRuleEngine(), assistant, new SensitiveDataSanitizer());
+        ConversationDocument otherPatientsConversation = conversation("synthetic-patient-2");
+        when(conversations.findById("42")).thenReturn(Optional.of(otherPatientsConversation));
+
+        TriageResponse response = service.evaluate("胸痛并且呼吸困难，请帮我联系人工", 42L, PATIENT_ID);
+
+        assertThat(response.result().requiresEmergencyCare()).isTrue();
+        assertThat(response.result().reasons()).containsExactly(
+            "检测到可能危及生命的症状，请立即拨打 120 或前往急诊，不要继续自助挂号。");
+        assertThat(response.handoffMessage()).isEqualTo(
+            "已记录人工协助工单，但不保证会有人工回复，也不保证响应时间。");
+        verifyNoInteractions(assistant, departments);
+        verify(handoffTickets).create(PATIENT_ID, null, "EXPLICIT_STAFF_REQUEST");
+        assertThat(savedSession().getConversationId()).isNull();
+    }
+
+    @Test
+    void nonexistentEmergencyConversationDoesNotLinkRecordsOrSuppressGuidance() {
+        TriageAssistant assistant = mock(TriageAssistant.class);
+        TriageService service = service(new EmergencyRuleEngine(), assistant, new SensitiveDataSanitizer());
+        when(conversations.findById("42")).thenReturn(Optional.empty());
+
+        TriageResponse response = service.evaluate("胸痛并且呼吸困难，请帮我联系人工", 42L, PATIENT_ID);
+
+        assertThat(response.result().requiresEmergencyCare()).isTrue();
+        assertThat(response.result().reasons()).containsExactly(
+            "检测到可能危及生命的症状，请立即拨打 120 或前往急诊，不要继续自助挂号。");
+        verifyNoInteractions(assistant, departments);
+        verify(handoffTickets).create(PATIENT_ID, null, "EXPLICIT_STAFF_REQUEST");
+        assertThat(savedSession().getConversationId()).isNull();
     }
 
     @Test

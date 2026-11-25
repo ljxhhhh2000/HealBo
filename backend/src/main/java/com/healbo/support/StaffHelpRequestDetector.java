@@ -22,16 +22,27 @@ public final class StaffHelpRequestDetector {
     private StaffHelpRequestDetector() {}
 
     public static boolean requestsStaffHelp(String message) {
-        if (message == null || message.isBlank()) {
-            return false;
-        }
-        String normalized = Normalizer.normalize(message, Normalizer.Form.NFKC)
-            .toLowerCase(java.util.Locale.ROOT).replaceAll("\\s+", " ");
+        return requestsImmediateStaffHelp(message) || requestsStaffHelpAfterTriage(message);
+    }
+
+    public static boolean requestsImmediateStaffHelp(String message) {
+        return CHINESE_HUMAN_HELP.matcher(normalize(message)).find();
+    }
+
+    private static boolean requestsStaffHelpAfterTriage(String message) {
+        String normalized = normalize(message);
         return CHINESE_REQUEST.matcher(normalized).find()
             || CHINESE_DIRECT_REQUEST.matcher(normalized).find()
             || CHINESE_FOLLOW_UP.matcher(normalized).find()
-            || CHINESE_HUMAN_HELP.matcher(normalized).find()
             || ENGLISH_REQUEST.matcher(normalized).find()
             || ENGLISH_FOLLOW_UP.matcher(normalized).find();
+    }
+
+    private static String normalize(String message) {
+        if (message == null || message.isBlank()) {
+            return "";
+        }
+        return Normalizer.normalize(message, Normalizer.Form.NFKC)
+            .toLowerCase(java.util.Locale.ROOT).replaceAll("\\s+", " ");
     }
 }
