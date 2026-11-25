@@ -26,3 +26,12 @@ management:
     web:
       exposure:
         include: health,info
+healbo:
+  ai:
+    base-url: ${AI_BASE_URL:http://localhost:9999/v1}
+    api-key: ${AI_API_KEY:local-test-key}
+    chat-model: ${AI_CHAT_MODEL:test-chat}
+    embedding-model: ${AI_EMBEDDING_MODEL:test-embedding}
+    embedding-dimension: ${AI_EMBEDDING_DIMENSION:1536}
+    milvus-host: ${MILVUS_HOST:localhost}
+    milvus-port: 19530

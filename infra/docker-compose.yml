@@ -89,6 +89,11 @@ services:
       MYSQL_HOST: healbo-mysql
       MONGO_URI: mongodb://healbo-mongo:27017/healbo
       MILVUS_HOST: healbo-milvus
+      AI_BASE_URL: ${AI_BASE_URL:-http://localhost:9999/v1}
+      AI_API_KEY: ${AI_API_KEY:-local-test-key}
+      AI_CHAT_MODEL: ${AI_CHAT_MODEL:-test-chat}
+      AI_EMBEDDING_MODEL: ${AI_EMBEDDING_MODEL:-test-embedding}
+      AI_EMBEDDING_DIMENSION: ${AI_EMBEDDING_DIMENSION:-1536}
     depends_on:
       healbo-mysql:
         condition: service_healthy
