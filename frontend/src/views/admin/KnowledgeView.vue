@@ -28,6 +28,7 @@ import type { Department, KnowledgeDocument, KnowledgeStatus } from '../../types
 
 const documents = ref<KnowledgeDocument[]>([])
 const departments = ref<Department[]>([])
+const departmentsUnavailable = ref(false)
 const loading = ref(false)
 const uploading = ref(false)
 const actionLoading = ref<number | null>(null)
@@ -136,20 +137,19 @@ async function archive(document: KnowledgeDocument) {
   }
 }
 
-onMounted(async () => {
-  loading.value = true
+async function loadDepartments() {
   try {
-    const [documentList, departmentList] = await Promise.all([
-      listKnowledgeDocuments(),
-      api<Department[]>('/departments')
-    ])
-    documents.value = documentList
-    departments.value = departmentList
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '知识管理页面加载失败'
-  } finally {
-    loading.value = false
+    departments.value = await api<Department[]>('/departments')
+    departmentsUnavailable.value = false
+  } catch {
+    departments.value = []
+    departmentsUnavailable.value = true
   }
+}
+
+onMounted(() => {
+  void loadDepartments()
+  return loadDocuments()
 })
 </script>
 
@@ -165,6 +165,13 @@ onMounted(async () => {
     </header>
 
     <el-alert v-if="errorMessage" class="error-alert" :title="errorMessage" type="error" show-icon :closable="false" />
+    <el-alert
+      v-if="departmentsUnavailable"
+      title="科室信息暂时不可用，仍可上传通用资料或继续管理文档。"
+      type="warning"
+      show-icon
+      :closable="false"
+    />
 
     <el-card shadow="never" class="admin-card">
       <template #header><strong>上传知识资料</strong></template>
@@ -174,7 +181,13 @@ onMounted(async () => {
             <el-input v-model="form.title" name="title" maxlength="200" placeholder="请输入资料标题" />
           </el-form-item>
           <el-form-item label="所属科室（可选）">
-            <el-select v-model="form.departmentId" clearable placeholder="通用资料" class="department-select">
+            <el-select
+              v-model="form.departmentId"
+              clearable
+              :disabled="departmentsUnavailable"
+              :placeholder="departmentsUnavailable ? '科室不可用，将上传为通用资料' : '通用资料'"
+              class="department-select"
+            >
               <el-option v-for="department in departments" :key="department.id" :label="department.name" :value="department.id" />
             </el-select>
           </el-form-item>

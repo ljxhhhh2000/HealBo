@@ -19,6 +19,7 @@ import { latestAnswerSources } from '../utils/chat'
 const conversations = ref<Conversation[]>([])
 const messages = ref<ChatMessage[]>([])
 const departments = ref<Department[]>([])
+const departmentsUnavailable = ref(false)
 const selectedId = ref<string | null>(null)
 const triageResult = ref<TriageResult | null>(null)
 const handoffMessage = ref('')
@@ -112,21 +113,20 @@ async function submitMessage() {
   }
 }
 
-onMounted(async () => {
-  loadingList.value = true
+async function loadDepartments() {
   try {
-    const [conversationList, departmentList] = await Promise.all([
-      listConversations(),
-      api<Department[]>('/departments')
-    ])
-    conversations.value = conversationList
-    departments.value = departmentList
-    if (conversationList[0]) await selectConversation(conversationList[0].id)
-  } catch (error) {
-    errorMessage.value = messageFor(error, '工作台加载失败')
-  } finally {
-    loadingList.value = false
+    departments.value = await api<Department[]>('/departments')
+    departmentsUnavailable.value = false
+  } catch {
+    departments.value = []
+    departmentsUnavailable.value = true
   }
+}
+
+onMounted(async () => {
+  void loadDepartments()
+  await refreshConversations()
+  if (conversations.value[0]) await selectConversation(conversations.value[0].id)
 })
 </script>
 
@@ -177,6 +177,14 @@ onMounted(async () => {
         </div>
       </header>
       <div class="insights-content">
+        <el-alert
+          v-if="departmentsUnavailable"
+          class="department-unavailable"
+          title="科室信息暂时不可用，分诊结果将仅显示科室编号。"
+          type="warning"
+          show-icon
+          :closable="false"
+        />
         <TriagePanel
           :result="triageResult"
           :departments="departments"
@@ -270,6 +278,10 @@ h2 {
 
 .workspace-error {
   margin: 14px 24px 0;
+}
+
+.department-unavailable {
+  margin-bottom: 16px;
 }
 
 .new-conversation-hint {

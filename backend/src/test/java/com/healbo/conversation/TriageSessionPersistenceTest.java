@@ -35,9 +35,9 @@ class TriageSessionPersistenceTest {
             List.of(1L), "ROUTINE", List.of("症状较轻"), List.of(), 0.8, false);
         TriageResult newerResult = new TriageResult(
             List.of(), "EMERGENCY", List.of("请立即拨打 120"), List.of(), 1.0, true);
-        TriageSessionDocument older = session("synthetic-patient-1", 11L, olderResult,
+        TriageSessionDocument older = session("synthetic-patient-1", "507f1f77bcf86cd799439012", olderResult,
             Instant.parse("2026-01-01T00:00:00Z"));
-        TriageSessionDocument newer = session("synthetic-patient-1", 12L, newerResult,
+        TriageSessionDocument newer = session("synthetic-patient-1", "507f1f77bcf86cd799439011", newerResult,
             Instant.parse("2026-01-02T00:00:00Z"));
         session("synthetic-patient-2", null, olderResult, Instant.parse("2026-01-03T00:00:00Z"));
 
@@ -50,7 +50,7 @@ class TriageSessionPersistenceTest {
             .containsExactly(newer.getId(), older.getId());
         assertThat(sessions.findById(newer.getId())).hasValueSatisfying(saved -> {
             assertThat(saved.getPatientId()).isEqualTo("synthetic-patient-1");
-            assertThat(saved.getConversationId()).isEqualTo(12L);
+            assertThat(saved.getConversationId()).isEqualTo("507f1f77bcf86cd799439011");
             assertThat(saved.getSanitizedSummary()).isEqualTo("合成症状摘要");
             assertThat(saved.getResult()).isEqualTo(newerResult);
             assertThat(saved.getRuleVersion()).isEqualTo("1.1");
@@ -61,7 +61,7 @@ class TriageSessionPersistenceTest {
 
     private static TriageSessionDocument session(
             String patientId,
-            Long conversationId,
+            String conversationId,
             TriageResult result,
             Instant createdAt
     ) {

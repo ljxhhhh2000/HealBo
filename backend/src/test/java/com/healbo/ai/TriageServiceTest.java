@@ -64,7 +64,7 @@ class TriageServiceTest {
         ConversationDocument otherPatientsConversation = conversation("synthetic-patient-2");
         when(conversations.findById("42")).thenReturn(Optional.of(otherPatientsConversation));
 
-        assertThatThrownBy(() -> service.evaluate("轻微咳嗽，请帮我联系人工", 42L, PATIENT_ID))
+        assertThatThrownBy(() -> service.evaluate("轻微咳嗽，请帮我联系人工", "42", PATIENT_ID))
             .isInstanceOf(AccessDeniedException.class);
 
         verifyNoInteractions(assistant, departments, sessions, handoffTickets);
@@ -76,7 +76,7 @@ class TriageServiceTest {
         TriageService service = service(new EmergencyRuleEngine(), assistant, new SensitiveDataSanitizer());
         when(conversations.findById("42")).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.evaluate("轻微咳嗽，请帮我联系人工", 42L, PATIENT_ID))
+        assertThatThrownBy(() -> service.evaluate("轻微咳嗽，请帮我联系人工", "42", PATIENT_ID))
             .isInstanceOf(NoSuchElementException.class);
 
         verifyNoInteractions(assistant, departments, sessions, handoffTickets);
@@ -88,7 +88,7 @@ class TriageServiceTest {
         TriageService service = service(new EmergencyRuleEngine(), assistant, new SensitiveDataSanitizer());
         when(conversations.findById("42")).thenThrow(new IllegalStateException("Mongo unavailable"));
 
-        assertThatThrownBy(() -> service.evaluate("轻微咳嗽，请帮我联系人工", 42L, PATIENT_ID))
+        assertThatThrownBy(() -> service.evaluate("轻微咳嗽，请帮我联系人工", "42", PATIENT_ID))
             .isInstanceOf(IllegalStateException.class)
             .hasMessage("Mongo unavailable");
 
@@ -100,7 +100,7 @@ class TriageServiceTest {
         TriageService service = service(new EmergencyRuleEngine(), mock(TriageAssistant.class),
             new SensitiveDataSanitizer());
 
-        TriageResponse response = service.evaluate("胸痛并且呼吸困难，请帮我联系人工", 42L, PATIENT_ID);
+        TriageResponse response = service.evaluate("胸痛并且呼吸困难，请帮我联系人工", "42", PATIENT_ID);
 
         assertThat(response.result().requiresEmergencyCare()).isTrue();
         assertThat(response.handoffMessage()).isEqualTo(
@@ -114,7 +114,7 @@ class TriageServiceTest {
         TriageAssistant assistant = mock(TriageAssistant.class);
         TriageService service = service(new EmergencyRuleEngine(), assistant, new SensitiveDataSanitizer());
 
-        TriageResponse response = service.evaluate(symptoms, 42L, PATIENT_ID);
+        TriageResponse response = service.evaluate(symptoms, "42", PATIENT_ID);
 
         assertThat(response.result()).isEqualTo(new TriageResult(
             List.of(), "ROUTINE", List.of(), List.of(), 0.0, false));
@@ -126,12 +126,26 @@ class TriageServiceTest {
     }
 
     @Test
+    void mongoHexConversationIdIsPreservedInOwnershipHandoffAndSessionLinkage() {
+        TriageService service = service(new EmergencyRuleEngine(), mock(TriageAssistant.class),
+            new SensitiveDataSanitizer());
+        String conversationId = "507f1f77bcf86cd799439011";
+
+        TriageResponse response = service.evaluate("胸痛并且呼吸困难，请帮我联系人工", conversationId, PATIENT_ID);
+
+        assertThat(response.result().requiresEmergencyCare()).isTrue();
+        verify(conversations).findById(conversationId);
+        verify(handoffTickets).create(PATIENT_ID, conversationId, "EXPLICIT_STAFF_REQUEST");
+        assertThat(savedSession().getConversationId()).isEqualTo(conversationId);
+    }
+
+    @Test
     void conversationRepositoryFailureDoesNotSuppressEmergencyGuidanceOrLinkRecords() {
         TriageAssistant assistant = mock(TriageAssistant.class);
         TriageService service = service(new EmergencyRuleEngine(), assistant, new SensitiveDataSanitizer());
         when(conversations.findById("42")).thenThrow(new IllegalStateException("Mongo unavailable"));
 
-        TriageResponse response = service.evaluate("胸痛并且呼吸困难，请帮我联系人工", 42L, PATIENT_ID);
+        TriageResponse response = service.evaluate("胸痛并且呼吸困难，请帮我联系人工", "42", PATIENT_ID);
 
         assertThat(response.result().requiresEmergencyCare()).isTrue();
         assertThat(response.result().departmentIds()).isEmpty();
@@ -154,7 +168,7 @@ class TriageServiceTest {
         ConversationDocument otherPatientsConversation = conversation("synthetic-patient-2");
         when(conversations.findById("42")).thenReturn(Optional.of(otherPatientsConversation));
 
-        TriageResponse response = service.evaluate("胸痛并且呼吸困难，请帮我联系人工", 42L, PATIENT_ID);
+        TriageResponse response = service.evaluate("胸痛并且呼吸困难，请帮我联系人工", "42", PATIENT_ID);
 
         assertThat(response.result().requiresEmergencyCare()).isTrue();
         assertThat(response.result().reasons()).containsExactly(
@@ -172,7 +186,7 @@ class TriageServiceTest {
         TriageService service = service(new EmergencyRuleEngine(), assistant, new SensitiveDataSanitizer());
         when(conversations.findById("42")).thenReturn(Optional.empty());
 
-        TriageResponse response = service.evaluate("胸痛并且呼吸困难，请帮我联系人工", 42L, PATIENT_ID);
+        TriageResponse response = service.evaluate("胸痛并且呼吸困难，请帮我联系人工", "42", PATIENT_ID);
 
         assertThat(response.result().requiresEmergencyCare()).isTrue();
         assertThat(response.result().reasons()).containsExactly(
@@ -187,7 +201,7 @@ class TriageServiceTest {
         TriageAssistant assistant = resultAssistant(result(List.of(), "ROUTINE", 0.4, false));
         TriageService service = service(new EmergencyRuleEngine(), assistant, new SensitiveDataSanitizer());
 
-        TriageResponse response = service.evaluate("轻微咳嗽，请帮我联系人工客服", 7L, PATIENT_ID);
+        TriageResponse response = service.evaluate("轻微咳嗽，请帮我联系人工客服", "7", PATIENT_ID);
 
         assertThat(response.result().confidence()).isEqualTo(0.4);
         assertThat(response.handoffMessage()).isEqualTo(
@@ -200,7 +214,7 @@ class TriageServiceTest {
         TriageAssistant assistant = resultAssistant(result(List.of(), "EMERGENCY", 0.9, true));
         TriageService service = service(new EmergencyRuleEngine(), assistant, new SensitiveDataSanitizer());
 
-        TriageResponse response = service.evaluate("咳嗽两天，请帮我联系人工", 7L, PATIENT_ID);
+        TriageResponse response = service.evaluate("咳嗽两天，请帮我联系人工", "7", PATIENT_ID);
 
         assertThat(response.result().requiresEmergencyCare()).isTrue();
         assertThat(response.result().reasons()).containsExactly(
@@ -217,7 +231,7 @@ class TriageServiceTest {
         TriageService service = service(new EmergencyRuleEngine(), mock(TriageAssistant.class),
             new SensitiveDataSanitizer());
 
-        TriageResponse response = service.evaluate("胸痛并且呼吸困难，请帮我联系人工", 42L, PATIENT_ID);
+        TriageResponse response = service.evaluate("胸痛并且呼吸困难，请帮我联系人工", "42", PATIENT_ID);
 
         assertThat(response.result().requiresEmergencyCare()).isTrue();
         assertThat(response.result().reasons()).containsExactly(
@@ -259,13 +273,13 @@ class TriageServiceTest {
         String rawSymptoms = "我胸痛并且呼吸困难，手机号是 " + PHONE;
         Instant before = Instant.now();
 
-        TriageResult result = service.evaluate(rawSymptoms, 42L, PATIENT_ID).result();
+        TriageResult result = service.evaluate(rawSymptoms, "42", PATIENT_ID).result();
 
         assertThat(result.requiresEmergencyCare()).isTrue();
         verifyNoInteractions(assistant, sanitizer, departments);
         TriageSessionDocument saved = savedSession();
         assertThat(saved.getPatientId()).isEqualTo(PATIENT_ID);
-        assertThat(saved.getConversationId()).isEqualTo(42L);
+        assertThat(saved.getConversationId()).isEqualTo("42");
         assertThat(saved.getSanitizedSummary()).doesNotContain(rawSymptoms, PHONE);
         assertThat(saved.getResult()).isEqualTo(result);
         assertThat(saved.getRuleVersion()).isEqualTo("1.1");
@@ -440,7 +454,7 @@ class TriageServiceTest {
         };
 
         TriageResult result = service(new EmergencyRuleEngine(), assistant, new SensitiveDataSanitizer())
-            .evaluate("咳嗽两天，我的手机是 " + PHONE, 7L, PATIENT_ID).result();
+            .evaluate("咳嗽两天，我的手机是 " + PHONE, "7", PATIENT_ID).result();
 
         assertThat(result.departmentIds()).containsExactly(1L);
         assertThat(modelSymptoms.get()).contains("咳嗽两天", "[手机号已隐藏]").doesNotContain(PHONE);
@@ -448,7 +462,7 @@ class TriageServiceTest {
         assertThat(modelSymptoms.get()).contains("不做诊断", "处方", "个体化检查");
         TriageSessionDocument saved = savedSession();
         assertThat(saved.getSanitizedSummary()).contains("[手机号已隐藏]").doesNotContain(PHONE);
-        assertThat(saved.getConversationId()).isEqualTo(7L);
+        assertThat(saved.getConversationId()).isEqualTo("7");
         assertThat(saved.getPatientId()).isEqualTo(PATIENT_ID);
         assertThat(saved.getResult()).isEqualTo(result);
         assertThat(saved.getRuleVersion()).isEqualTo("1.1");
@@ -573,7 +587,7 @@ class TriageServiceTest {
         stubDepartment(1L, "呼吸内科");
 
         service(new EmergencyRuleEngine(), assistant, new SensitiveDataSanitizer())
-            .evaluate("轻微咳嗽，请帮我联系人工客服", 7L, PATIENT_ID);
+            .evaluate("轻微咳嗽，请帮我联系人工客服", "7", PATIENT_ID);
 
         verify(handoffTickets).create(PATIENT_ID, "7", "LOW_CONFIDENCE_HUMAN_HELP");
     }
@@ -607,7 +621,7 @@ class TriageServiceTest {
         stubDepartment(1L, "呼吸内科");
 
         service(new EmergencyRuleEngine(), assistant, new SensitiveDataSanitizer())
-            .evaluate("咳嗽两天，我的手机是 " + PHONE, 7L, PATIENT_ID).result();
+            .evaluate("咳嗽两天，我的手机是 " + PHONE, "7", PATIENT_ID).result();
 
         verify(modelLogger).log(eq(PATIENT_ID), eq("triage-trace"), eq("TRIAGE"),
             eq("offline-triage-model"), eq("healbo-triage-v1"), anyLong(), eq(true), eq(0), isNull());

@@ -63,6 +63,21 @@ describe('AI API client', () => {
     })])
   })
 
+  it('serializes Mongo hex conversation IDs as JSON strings for triage', async () => {
+    const conversationId = '507f1f77bcf86cd799439011'
+    const result = {
+      departmentIds: [], urgency: 'ROUTINE', reasons: [], missingInformation: [],
+      confidence: 0.8, requiresEmergencyCare: false
+    }
+    fetchMock.mockResolvedValue(response({ result }))
+
+    await evaluateTriage('咳嗽', conversationId)
+
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      symptoms: '咳嗽', conversationId
+    })
+  })
+
   it('loads a conversation and its messages', async () => {
     fetchMock.mockResolvedValue(response({ conversation: { id: 'c1' }, messages: [] }))
     await expect(loadConversation('c1')).resolves.toMatchObject({ conversation: { id: 'c1' } })

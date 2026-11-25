@@ -32,17 +32,18 @@ class TriageControllerTest {
     private final MockMvc mvc = mvc();
 
     @Test
-    void authenticatedPatientCanEvaluateWithOptionalConversation() throws Exception {
+    void bindsMongoHexConversationIdAsStringWithoutLongConversion() throws Exception {
         when(rateLimiter.tryAcquire("synthetic-patient-1")).thenReturn(true);
+        String conversationId = "507f1f77bcf86cd799439011";
         TriageResult expected = new TriageResult(
             List.of(1L), "ROUTINE", List.of("症状较轻"), List.of(), 0.8, false);
-        when(service.evaluate("轻微咳嗽两天", 12L, "synthetic-patient-1")).thenReturn(
+        when(service.evaluate("轻微咳嗽两天", conversationId, "synthetic-patient-1")).thenReturn(
             new TriageResponse(expected, null));
 
         mvc.perform(post("/api/triage/evaluate")
                 .principal(authentication())
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"symptoms\":\"轻微咳嗽两天\",\"conversationId\":12}"))
+                .content("{\"symptoms\":\"轻微咳嗽两天\",\"conversationId\":\"507f1f77bcf86cd799439011\"}"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.result", org.hamcrest.Matchers.aMapWithSize(6)))
             .andExpect(jsonPath("$.result.departmentIds[0]").value(1))
@@ -51,7 +52,7 @@ class TriageControllerTest {
             .andExpect(jsonPath("$.handoffMessage").value(org.hamcrest.Matchers.nullValue()));
 
         verify(rateLimiter).tryAcquire("synthetic-patient-1");
-        verify(service).evaluate("轻微咳嗽两天", 12L, "synthetic-patient-1");
+        verify(service).evaluate("轻微咳嗽两天", conversationId, "synthetic-patient-1");
     }
 
     @Test

@@ -12,7 +12,7 @@ public class TriageSessionDocument {
     @Id
     private String id;
     private String patientId;
-    private Long conversationId;
+    private String conversationId;
     private String sanitizedSummary;
     private TriageResult result;
     private String ruleVersion;
@@ -23,7 +23,7 @@ public class TriageSessionDocument {
 
     public TriageSessionDocument(
             String patientId,
-            Long conversationId,
+            String conversationId,
             String sanitizedSummary,
             TriageResult result,
             String ruleVersion,
@@ -40,7 +40,7 @@ public class TriageSessionDocument {
 
     public String getId() { return id; }
     public String getPatientId() { return patientId; }
-    public Long getConversationId() { return conversationId; }
+    public String getConversationId() { return conversationId; }
     public String getSanitizedSummary() { return sanitizedSummary; }
     public TriageResult getResult() { return result; }
     public String getRuleVersion() { return ruleVersion; }

@@ -78,17 +78,17 @@ public class TriageService {
         this.handoffTickets = handoffTickets;
     }
 
-    public TriageResponse evaluate(String symptoms, Long conversationId) {
+    public TriageResponse evaluate(String symptoms, String conversationId) {
         return evaluate(symptoms, conversationId, currentPatientId());
     }
 
-    public TriageResponse evaluate(String symptoms, Long conversationId, String patientId) {
+    public TriageResponse evaluate(String symptoms, String conversationId, String patientId) {
         if (symptoms == null || symptoms.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Symptoms are required");
         }
         String traceId = TraceUtils.currentTraceId();
         EmergencyRule emergency = rules.evaluate(symptoms);
-        Long linkedConversationId = conversationId;
+        String linkedConversationId = conversationId;
         if (emergency.emergency()) {
             linkedConversationId = linkedConversationForEmergency(conversationId, patientId, traceId);
             String handoffMessage = null;
@@ -147,7 +147,7 @@ public class TriageService {
         return new TriageResponse(result, handoffMessage);
     }
 
-    private Long linkedConversationForEmergency(Long conversationId, String patientId, String traceId) {
+    private String linkedConversationForEmergency(String conversationId, String patientId, String traceId) {
         if (conversationId == null) {
             return null;
         }
@@ -161,11 +161,11 @@ public class TriageService {
         }
     }
 
-    private void validateConversationOwnership(Long conversationId, String patientId) {
+    private void validateConversationOwnership(String conversationId, String patientId) {
         if (conversationId == null) {
             return;
         }
-        ConversationDocument conversation = conversations.findById(conversationId.toString())
+        ConversationDocument conversation = conversations.findById(conversationId)
             .orElseThrow(() -> new NoSuchElementException("Conversation not found"));
         if (patientId == null || !patientId.equals(conversation.getPatientId())) {
             throw new AccessDeniedException("Access denied");
@@ -262,12 +262,12 @@ public class TriageService {
 
     private String createHandoffBestEffort(
             String patientId,
-            Long conversationId,
+            String conversationId,
             String reason,
             String traceId
     ) {
         try {
-            handoffTickets.create(patientId, conversationId == null ? null : conversationId.toString(), reason);
+            handoffTickets.create(patientId, conversationId, reason);
             return HANDOFF_RECORDED;
         } catch (RuntimeException exception) {
             logger.warn("handoff_ticket_failed traceId={} operation=TRIAGE", safeTrace(traceId));
@@ -277,7 +277,7 @@ public class TriageService {
 
     private void persistBestEffort(
             String patientId,
-            Long conversationId,
+            String conversationId,
             String sanitizedSummary,
             TriageResult result,
             String modelName,
@@ -292,7 +292,7 @@ public class TriageService {
 
     private void persist(
             String patientId,
-            Long conversationId,
+            String conversationId,
             String sanitizedSummary,
             TriageResult result,
             String modelName

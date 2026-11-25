@@ -26,7 +26,7 @@ public class TriageController {
         this.rules = rules;
     }
 
-    public record EvaluateRequest(@NotBlank String symptoms, Long conversationId) {}
+    public record EvaluateRequest(@NotBlank String symptoms, String conversationId) {}
 
     @PostMapping("/evaluate")
     public TriageResponse evaluate(@Valid @RequestBody EvaluateRequest request, Authentication authentication) {
