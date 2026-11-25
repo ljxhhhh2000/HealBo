@@ -9,16 +9,17 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
-@Transactional
 public class KnowledgeIndexService {
     private static final Logger logger = LoggerFactory.getLogger(KnowledgeIndexService.class);
 
@@ -27,67 +28,91 @@ public class KnowledgeIndexService {
     private final EmbeddingModel model;
     private final MilvusKnowledgeStore store;
     private final KnowledgeChunker chunker;
+    private final TransactionTemplate transactions;
 
     public KnowledgeIndexService(
         KnowledgeDocumentRepository documents,
         KnowledgeChunkRepository chunks,
         EmbeddingModel model,
-        @Lazy MilvusKnowledgeStore store
+        @Lazy MilvusKnowledgeStore store,
+        PlatformTransactionManager transactionManager
     ) {
         this.documents = documents;
         this.chunks = chunks;
         this.model = model;
         this.store = store;
         this.chunker = new KnowledgeChunker();
+        this.transactions = new TransactionTemplate(transactionManager);
     }
 
     public KnowledgeView approveAndIndex(Long documentId) {
-        KnowledgeDocument document = documents.findById(documentId)
-            .orElseThrow(() -> notFound("Knowledge document not found"));
-        if (document.getStatus() != KnowledgeStatus.DRAFT) {
-            throw notFound("Knowledge document not found");
-        }
-
         List<String> newVectorIds = new ArrayList<>();
+        AtomicReference<KnowledgeDocument> documentReference = new AtomicReference<>();
         try {
-            deleteStoredVectors(documentId);
-            chunks.deleteByDocumentId(documentId);
+            return transactions.execute(status -> {
+                KnowledgeDocument document = documents.findByIdForUpdate(documentId)
+                    .orElseThrow(() -> notFound("Knowledge document not found"));
+                if (document.getStatus() != KnowledgeStatus.DRAFT) {
+                    throw notFound("Knowledge document not found");
+                }
+                documentReference.set(document);
 
-            for (KnowledgeChunker.KnowledgePiece piece : chunker.chunk(document.getContent())) {
-                String chunkId = documentId + ":" + document.getVersion() + ":" + piece.index();
-                chunks.save(new KnowledgeChunk(documentId, piece.index(), piece.content(), chunkId));
+                deleteStoredVectors(documentId);
+                chunks.deleteByDocumentId(documentId);
 
-                Map<String, String> metadata = Map.of(
-                    "chunkId", chunkId,
-                    "documentId", documentId.toString(),
-                    "version", Integer.toString(document.getVersion()),
-                    "approvalStatus", KnowledgeStatus.APPROVED.name(),
-                    "title", document.getTitle()
-                );
-                Response<Embedding> response = model.embed(
-                    TextSegment.from(piece.content(), Metadata.from(metadata)));
-                float[] vector = response.content().vector();
-                newVectorIds.add(chunkId);
-                store.upsert(chunkId, vector, metadata);
-            }
+                for (KnowledgeChunker.KnowledgePiece piece : chunker.chunk(document.getContent())) {
+                    String chunkId = documentId + ":" + document.getVersion() + ":" + piece.index();
+                    chunks.save(new KnowledgeChunk(documentId, piece.index(), piece.content(), chunkId));
 
-            document.approve(Instant.now());
-            documents.save(document);
-            return KnowledgeView.from(document);
+                    Map<String, String> metadata = Map.of(
+                        "chunkId", chunkId,
+                        "documentId", documentId.toString(),
+                        "version", Integer.toString(document.getVersion()),
+                        "approvalStatus", KnowledgeStatus.APPROVED.name(),
+                        "title", document.getTitle()
+                    );
+                    Response<Embedding> response = model.embed(
+                        TextSegment.from(piece.content(), Metadata.from(metadata)));
+                    float[] vector = response.content().vector();
+                    newVectorIds.add(chunkId);
+                    store.upsert(chunkId, vector, metadata);
+                }
+
+                document.approve(Instant.now());
+                documents.save(document);
+                return KnowledgeView.from(document);
+            });
         } catch (RuntimeException exception) {
-            document.restoreDraft();
+            KnowledgeDocument document = documentReference.get();
+            if (document != null) {
+                document.restoreDraft();
+            }
             cleanupVectors(newVectorIds, documentId);
+            if (exception instanceof ResponseStatusException statusException
+                    && statusException.getStatusCode() == HttpStatus.NOT_FOUND) {
+                throw statusException;
+            }
             throw unavailable("Knowledge indexing is temporarily unavailable", exception);
         }
     }
 
     public KnowledgeView archive(Long documentId) {
-        KnowledgeDocument document = documents.findById(documentId)
-            .orElseThrow(() -> notFound("Knowledge document not found"));
-        deleteStoredVectors(documentId);
-        document.archive();
-        documents.save(document);
-        return KnowledgeView.from(document);
+        try {
+            return transactions.execute(status -> {
+                KnowledgeDocument document = documents.findByIdForUpdate(documentId)
+                    .orElseThrow(() -> notFound("Knowledge document not found"));
+                deleteStoredVectors(documentId);
+                document.archive();
+                documents.save(document);
+                return KnowledgeView.from(document);
+            });
+        } catch (RuntimeException exception) {
+            if (exception instanceof ResponseStatusException statusException
+                    && statusException.getStatusCode() == HttpStatus.NOT_FOUND) {
+                throw statusException;
+            }
+            throw unavailable("Knowledge archiving is temporarily unavailable", exception);
+        }
     }
 
     private void deleteStoredVectors(Long documentId) {

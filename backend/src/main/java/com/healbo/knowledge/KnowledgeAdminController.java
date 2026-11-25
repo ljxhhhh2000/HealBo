@@ -1,11 +1,15 @@
 package com.healbo.knowledge;
 
+import com.healbo.common.ApiError;
+import com.healbo.common.ApiErrorWriter;
+import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -27,20 +31,24 @@ public class KnowledgeAdminController {
 
     private final KnowledgeDocumentRepository documents;
     private final KnowledgeIndexService indexService;
+    private final ApiErrorWriter errorWriter;
 
     public KnowledgeAdminController(
         KnowledgeDocumentRepository documents,
-        KnowledgeIndexService indexService
+        KnowledgeIndexService indexService,
+        ApiErrorWriter errorWriter
     ) {
         this.documents = documents;
         this.indexService = indexService;
+        this.errorWriter = errorWriter;
     }
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<KnowledgeView> upload(
+    public ResponseEntity<?> upload(
         @RequestParam("title") String title,
         @RequestParam("file") MultipartFile file,
-        Authentication authentication
+        Authentication authentication,
+        HttpServletRequest request
     ) throws IOException {
         String normalizedTitle = title == null ? "" : title.strip();
         if (normalizedTitle.isEmpty()) {
@@ -70,10 +78,22 @@ public class KnowledgeAdminController {
             throw badRequest("File must contain text only");
         }
 
-        KnowledgeDocument document = new KnowledgeDocument(
-            normalizedTitle, sourceName, content, authentication.getName(), INITIAL_VERSION);
-        return ResponseEntity.status(HttpStatus.CREATED)
-            .body(KnowledgeView.from(documents.save(document)));
+        try {
+            int nextVersion = documents.findFirstBySourceNameOrderByVersionDesc(sourceName)
+                .map(existing -> Math.addExact(existing.getVersion(), 1))
+                .orElse(INITIAL_VERSION);
+            KnowledgeDocument document = new KnowledgeDocument(
+                normalizedTitle, sourceName, content, authentication.getName(), nextVersion);
+            return ResponseEntity.status(HttpStatus.CREATED)
+                .body(KnowledgeView.from(documents.save(document)));
+        } catch (DataIntegrityViolationException exception) {
+            if (isSourceVersionConflict(exception)) {
+                return duplicateResponse(request);
+            }
+            throw unavailable("Knowledge upload is temporarily unavailable", exception);
+        } catch (RuntimeException exception) {
+            throw unavailable("Knowledge upload is temporarily unavailable", exception);
+        }
     }
 
     @PostMapping("/{id}/approve")
@@ -100,5 +120,32 @@ public class KnowledgeAdminController {
 
     private ResponseStatusException badRequest(String message) {
         return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
+    }
+
+    private ResponseStatusException unavailable(String message, RuntimeException cause) {
+        return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, message, cause);
+    }
+
+    private ResponseEntity<ApiError> duplicateResponse(HttpServletRequest request) {
+        ApiError error = errorWriter.create(
+            request, HttpStatus.CONFLICT, "DUPLICATE_RESOURCE",
+            "A newer version of this source file already exists", null);
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+            .header(ApiErrorWriter.TRACE_HEADER, error.traceId())
+            .body(error);
+    }
+
+    private boolean isSourceVersionConflict(DataIntegrityViolationException exception) {
+        Throwable cause = exception;
+        while (cause != null) {
+            String message = cause.getMessage();
+            if (message != null
+                    && (message.contains("uk_knowledge_source_version")
+                    || message.toLowerCase(Locale.ROOT).contains("duplicate entry"))) {
+                return true;
+            }
+            cause = cause.getCause();
+        }
+        return false;
     }
 }

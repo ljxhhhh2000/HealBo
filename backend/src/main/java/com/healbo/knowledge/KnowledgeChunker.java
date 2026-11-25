@@ -20,7 +20,7 @@ public final class KnowledgeChunker {
         List<String> contents = new ArrayList<>();
         for (String paragraph : paragraphs) {
             if (paragraph.length() <= MAX_CHUNK_LENGTH) {
-                contents.add(paragraph);
+                appendParagraph(contents, paragraph);
             } else {
                 appendLongParagraph(contents, paragraph);
             }
@@ -33,18 +33,32 @@ public final class KnowledgeChunker {
         return List.copyOf(pieces);
     }
 
+    private void appendParagraph(List<String> chunks, String paragraph) {
+        if (chunks.isEmpty()) {
+            chunks.add(paragraph);
+            return;
+        }
+
+        String previous = chunks.getLast();
+        String separator = "\n\n";
+        if (previous.length() + separator.length() + paragraph.length() <= MAX_CHUNK_LENGTH) {
+            chunks.set(chunks.size() - 1, previous + separator + paragraph);
+            return;
+        }
+
+        int overlap = Math.min(OVERLAP_LENGTH, MAX_CHUNK_LENGTH - paragraph.length());
+        chunks.add(suffix(previous, overlap) + paragraph);
+    }
+
     private void appendLongParagraph(List<String> chunks, String paragraph) {
         int offset = 0;
         while (offset < paragraph.length()) {
             String remaining = paragraph.substring(offset);
             String previous = chunks.isEmpty() ? null : chunks.getLast();
-            int segmentLength = Math.min(remaining.length(), MAX_CHUNK_LENGTH);
-            int overlap = previous == null
-                ? 0
-                : Math.min(OVERLAP_LENGTH, MAX_CHUNK_LENGTH - segmentLength);
-            String segment = prefix(remaining, MAX_CHUNK_LENGTH - overlap);
-            String prefix = previous == null ? "" : suffix(previous, overlap);
-            chunks.add(prefix + segment);
+            int overlap = previous == null ? 0 : Math.min(OVERLAP_LENGTH, previous.length());
+            String overlapPrefix = previous == null ? "" : suffix(previous, overlap);
+            String segment = prefix(remaining, MAX_CHUNK_LENGTH - overlapPrefix.length());
+            chunks.add(overlapPrefix + segment);
             offset += segment.length();
         }
     }

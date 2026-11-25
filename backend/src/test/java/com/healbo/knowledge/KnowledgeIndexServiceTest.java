@@ -30,6 +30,8 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 class KnowledgeIndexServiceTest {
@@ -39,6 +41,8 @@ class KnowledgeIndexServiceTest {
     private final KnowledgeChunkRepository chunks = mock(KnowledgeChunkRepository.class);
     private final EmbeddingModel model = mock(EmbeddingModel.class);
     private final MilvusKnowledgeStore store = mock(MilvusKnowledgeStore.class);
+    private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
+    private final TransactionStatus transaction = mock(TransactionStatus.class);
     private final KnowledgeDocument document = new KnowledgeDocument(
         "标题", "a.md", "第一段。\n\n第二段。", "admin01", 1
     );
@@ -46,7 +50,8 @@ class KnowledgeIndexServiceTest {
     @BeforeEach
     void setUp() {
         ReflectionTestUtils.setField(document, "id", 1L);
-        when(documents.findById(1L)).thenReturn(Optional.of(document));
+        when(transactions.getTransaction(any())).thenReturn(transaction);
+        when(documents.findByIdForUpdate(1L)).thenReturn(Optional.of(document));
         when(chunks.save(any(KnowledgeChunk.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(model.embed(any(TextSegment.class)))
             .thenReturn(Response.from(Embedding.from(VECTOR)));
@@ -80,18 +85,18 @@ class KnowledgeIndexServiceTest {
         verify(documents).save(document);
 
         ArgumentCaptor<KnowledgeChunk> savedChunks = ArgumentCaptor.forClass(KnowledgeChunk.class);
-        verify(chunks, times(2)).save(savedChunks.capture());
+        verify(chunks).save(savedChunks.capture());
         assertThat(savedChunks.getAllValues()).extracting(KnowledgeChunk::getChunkIndex)
-            .containsExactly(0, 1);
+            .containsExactly(0);
         assertThat(savedChunks.getAllValues()).extracting(KnowledgeChunk::getContent)
-            .containsExactly("第一段。", "第二段。");
+            .containsExactly("第一段。\n\n第二段。");
         assertThat(savedChunks.getAllValues()).extracting(KnowledgeChunk::getMilvusId)
-            .containsExactly("1:1:0", "1:1:1");
+            .containsExactly("1:1:0");
 
         ArgumentCaptor<TextSegment> segments = ArgumentCaptor.forClass(TextSegment.class);
-        verify(model, times(2)).embed(segments.capture());
+        verify(model).embed(segments.capture());
         assertThat(segments.getAllValues()).extracting(TextSegment::text)
-            .containsExactly("第一段。", "第二段。");
+            .containsExactly("第一段。\n\n第二段。");
         assertThat(segments.getAllValues().get(0).metadata().toMap())
             .containsExactlyInAnyOrderEntriesOf(Map.of(
                 "chunkId", "1:1:0",
@@ -103,9 +108,9 @@ class KnowledgeIndexServiceTest {
 
         ArgumentCaptor<String> vectorIds = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<Map<String, String>> metadata = ArgumentCaptor.captor();
-        verify(store, times(2)).upsert(vectorIds.capture(), any(float[].class), metadata.capture());
-        assertThat(vectorIds.getAllValues()).containsExactly("1:1:0", "1:1:1");
-        assertThat(metadata.getAllValues().get(1)).containsEntry("chunkId", "1:1:1");
+        verify(store).upsert(vectorIds.capture(), any(float[].class), metadata.capture());
+        assertThat(vectorIds.getAllValues()).containsExactly("1:1:0");
+        assertThat(metadata.getAllValues().get(0)).containsEntry("chunkId", "1:1:0");
     }
 
     @Test
@@ -125,6 +130,8 @@ class KnowledgeIndexServiceTest {
 
     @Test
     void partialUpsertFailureCleansAllNewVectorsAndReturnsStable503() {
+        ReflectionTestUtils.setField(document, "content",
+            "第一段。\n\n" + "A".repeat(120) + "\n\n" + "B".repeat(700));
         doThrow(new RuntimeException("milvus down"))
             .when(store).upsert(eq("1:1:1"), any(float[].class), anyMap());
 
@@ -134,6 +141,7 @@ class KnowledgeIndexServiceTest {
 
         assertThat(document.getStatus()).isEqualTo(KnowledgeStatus.DRAFT);
         verify(documents, never()).save(any());
+        verify(transactions).rollback(transaction);
         ArgumentCaptor<Collection<String>> deleted = ArgumentCaptor.captor();
         verify(store).delete(deleted.capture());
         assertThat(deleted.getValue()).containsExactly("1:1:0", "1:1:1");
@@ -154,8 +162,20 @@ class KnowledgeIndexServiceTest {
     }
 
     @Test
+    void initialRepositoryFailureReturnsStable503() {
+        when(documents.findByIdForUpdate(1L)).thenThrow(new RuntimeException("database down"));
+
+        assertThatThrownBy(() -> service().approveAndIndex(1L))
+            .isInstanceOf(ResponseStatusException.class)
+            .hasFieldOrPropertyWithValue("statusCode", HttpStatus.SERVICE_UNAVAILABLE);
+
+        verify(transactions).rollback(transaction);
+        verifyNoInteractions(chunks, model, store);
+    }
+
+    @Test
     void missingDocumentReturns404WithoutSideEffects() {
-        when(documents.findById(1L)).thenReturn(Optional.empty());
+        when(documents.findByIdForUpdate(1L)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service().approveAndIndex(1L))
             .isInstanceOf(ResponseStatusException.class)
@@ -183,9 +203,37 @@ class KnowledgeIndexServiceTest {
 
         assertThat(document.getStatus()).isEqualTo(KnowledgeStatus.DRAFT);
         assertThat(document.getApprovedAt()).isNull();
+        verify(transactions).rollback(transaction);
         ArgumentCaptor<Collection<String>> deleted = ArgumentCaptor.captor();
         verify(store).delete(deleted.capture());
-        assertThat(deleted.getValue()).containsExactly("1:1:0", "1:1:1");
+        assertThat(deleted.getValue()).containsExactly("1:1:0");
+    }
+
+    @Test
+    void commitFailureRestoresDraftAndCleansVectors() {
+        doThrow(new RuntimeException("commit failed")).when(transactions).commit(transaction);
+
+        assertThatThrownBy(() -> service().approveAndIndex(1L))
+            .isInstanceOf(ResponseStatusException.class)
+            .hasFieldOrPropertyWithValue("statusCode", HttpStatus.SERVICE_UNAVAILABLE);
+
+        assertThat(document.getStatus()).isEqualTo(KnowledgeStatus.DRAFT);
+        assertThat(document.getApprovedAt()).isNull();
+        ArgumentCaptor<Collection<String>> deleted = ArgumentCaptor.captor();
+        verify(store).delete(deleted.capture());
+        assertThat(deleted.getValue()).containsExactly("1:1:0");
+    }
+
+    @Test
+    void archiveInitialRepositoryFailureReturnsStable503() {
+        when(documents.findByIdForUpdate(1L)).thenThrow(new RuntimeException("database down"));
+
+        assertThatThrownBy(() -> service().archive(1L))
+            .isInstanceOf(ResponseStatusException.class)
+            .hasFieldOrPropertyWithValue("statusCode", HttpStatus.SERVICE_UNAVAILABLE);
+
+        verify(transactions).rollback(transaction);
+        verifyNoInteractions(chunks, model, store);
     }
 
     @Test
@@ -206,6 +254,6 @@ class KnowledgeIndexServiceTest {
     }
 
     private KnowledgeIndexService service() {
-        return new KnowledgeIndexService(documents, chunks, model, store);
+        return new KnowledgeIndexService(documents, chunks, model, store, transactions);
     }
 }

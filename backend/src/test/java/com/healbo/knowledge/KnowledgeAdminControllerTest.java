@@ -17,7 +17,9 @@ import com.healbo.identity.CustomUserDetailsService;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.NoSuchElementException;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -100,6 +102,69 @@ class KnowledgeAdminControllerTest {
         assertThat(saved.getValue().getContent()).isEqualTo("周六可预约");
         assertThat(saved.getValue().getStatus()).isEqualTo(KnowledgeStatus.DRAFT);
         verifyNoInteractions(indexService);
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void secondUploadOfSameSourceFilenameUsesVersionTwo() throws Exception {
+        when(documents.findFirstBySourceNameOrderByVersionDesc("rules.md"))
+            .thenReturn(Optional.of(document(1L)));
+        when(documents.save(any(KnowledgeDocument.class))).thenAnswer(invocation -> {
+            KnowledgeDocument document = invocation.getArgument(0);
+            ReflectionTestUtils.setField(document, "id", 8L);
+            return document;
+        });
+        MockMultipartFile file = new MockMultipartFile(
+            "file", "rules.md", "text/markdown", "新内容".getBytes(StandardCharsets.UTF_8));
+
+        mvc.perform(multipart("/api/admin/knowledge")
+                .file(file)
+                .param("title", "挂号规则")
+                .with(csrf()))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.id").value(8))
+            .andExpect(jsonPath("$.sourceName").value("rules.md"))
+            .andExpect(jsonPath("$.content").value("新内容"))
+            .andExpect(jsonPath("$.version").value(2))
+            .andExpect(jsonPath("$.status").value("DRAFT"));
+
+        ArgumentCaptor<KnowledgeDocument> saved = ArgumentCaptor.forClass(KnowledgeDocument.class);
+        verify(documents).save(saved.capture());
+        assertThat(saved.getValue().getVersion()).isEqualTo(2);
+        assertThat(saved.getValue().getStatus()).isEqualTo(KnowledgeStatus.DRAFT);
+        verifyNoInteractions(indexService);
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void uploadVersionUniquenessRaceReturnsDuplicateResource409() throws Exception {
+        when(documents.save(any(KnowledgeDocument.class))).thenThrow(
+            new DataIntegrityViolationException("uk_knowledge_source_version"));
+        MockMultipartFile file = new MockMultipartFile(
+            "file", "rules.md", "text/markdown", "content".getBytes(StandardCharsets.UTF_8));
+
+        mvc.perform(multipart("/api/admin/knowledge")
+                .file(file)
+                .param("title", "挂号规则")
+                .with(csrf()))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("DUPLICATE_RESOURCE"));
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void uploadInitialRepositoryFailureReturnsStable503() throws Exception {
+        when(documents.findFirstBySourceNameOrderByVersionDesc("rules.md"))
+            .thenThrow(new IllegalStateException("database down"));
+        MockMultipartFile file = new MockMultipartFile(
+            "file", "rules.md", "text/markdown", "content".getBytes(StandardCharsets.UTF_8));
+
+        mvc.perform(multipart("/api/admin/knowledge")
+                .file(file)
+                .param("title", "挂号规则")
+                .with(csrf()))
+            .andExpect(status().isServiceUnavailable())
+            .andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"));
     }
 
     @Test
