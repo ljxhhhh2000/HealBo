@@ -32,6 +32,12 @@ const router = createRouter({
           name: 'admin-doctors',
           component: () => import('../views/admin/DoctorsView.vue'),
           meta: { title: '医生管理', requiresAdmin: true }
+        },
+        {
+          path: 'admin/accounts',
+          name: 'admin-accounts',
+          component: () => import('../views/admin/UsersView.vue'),
+          meta: { title: '测试账号管理', requiresAdmin: true }
         }
       ]
     },
