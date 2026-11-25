@@ -36,6 +36,11 @@ public class ChatController {
         return chatService.createConversation(patientId(authentication), request.title());
     }
 
+    @GetMapping
+    public List<ConversationDocument> list(Authentication authentication) {
+        return chatService.listForPatient(patientId(authentication));
+    }
+
     @PostMapping("/{id}/messages")
     public ChatResponse sendMessage(
             @PathVariable String id,

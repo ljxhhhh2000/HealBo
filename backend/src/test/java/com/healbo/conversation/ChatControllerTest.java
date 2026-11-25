@@ -18,6 +18,7 @@ import com.healbo.common.ApiErrorWriter;
 import com.healbo.common.GlobalExceptionHandler;
 import com.healbo.identity.CurrentUser;
 import com.healbo.support.HandoffTicketService;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -68,6 +69,23 @@ class ChatControllerTest {
                 .contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"   \"}"))
             .andExpect(status().isBadRequest());
         verify(service, never()).sendMessage(any(), any(), any());
+    }
+
+    @Test
+    void controllerListsOnlyConversationsForPrincipal() throws Exception {
+        ChatService service = mock(ChatService.class);
+        Authentication authentication = authentication("patient-current");
+        MockMvc mvc = mvc(service);
+        ConversationDocument conversation = new ConversationDocument("patient-current", "Chat");
+        ReflectionTestUtils.setField(conversation, "id", "c1");
+        when(service.listForPatient("patient-current")).thenReturn(List.of(conversation));
+
+        mvc.perform(get("/api/chat/sessions").principal(authentication))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[0].id").value("c1"))
+            .andExpect(jsonPath("$[0].title").value("Chat"));
+
+        verify(service).listForPatient("patient-current");
     }
 
     @Test

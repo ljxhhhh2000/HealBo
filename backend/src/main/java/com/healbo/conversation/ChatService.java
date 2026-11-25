@@ -82,6 +82,13 @@ public class ChatService {
         return conversations.save(new ConversationDocument(patientId, normalizedTitle));
     }
 
+    public List<ConversationDocument> listForPatient(String patientId) {
+        if (patientId == null || patientId.isBlank()) {
+            throw new AccessDeniedException("Authentication required");
+        }
+        return conversations.findByPatientIdOrderByUpdatedAtDescIdAsc(patientId);
+    }
+
     public ConversationDocument loadForPatient(String conversationId, String patientId) {
         ConversationDocument conversation = conversations.findById(conversationId)
             .orElseThrow(() -> new NoSuchElementException("Conversation not found"));

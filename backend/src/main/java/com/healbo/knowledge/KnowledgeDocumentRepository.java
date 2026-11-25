@@ -10,6 +10,7 @@ import org.springframework.data.repository.query.Param;
 
 public interface KnowledgeDocumentRepository extends JpaRepository<KnowledgeDocument, Long> {
     List<KnowledgeDocument> findByStatusOrderByCreatedAtDesc(KnowledgeStatus status);
+    List<KnowledgeDocument> findAllByOrderByCreatedAtDesc();
 
     Optional<KnowledgeDocument> findByIdAndStatus(Long id, KnowledgeStatus status);
 

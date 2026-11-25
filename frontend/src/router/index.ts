@@ -22,6 +22,12 @@ const router = createRouter({
           meta: { title: '智能咨询' }
         },
         {
+          path: 'chat',
+          name: 'chat',
+          component: () => import('../views/ChatWorkspaceView.vue'),
+          meta: { title: '健康咨询' }
+        },
+        {
           path: 'admin/departments',
           name: 'admin-departments',
           component: () => import('../views/admin/DepartmentsView.vue'),
@@ -38,6 +44,18 @@ const router = createRouter({
           name: 'admin-accounts',
           component: () => import('../views/admin/UsersView.vue'),
           meta: { title: '测试账号管理', requiresAdmin: true }
+        },
+        {
+          path: 'admin/knowledge',
+          name: 'admin-knowledge',
+          component: () => import('../views/admin/KnowledgeView.vue'),
+          meta: { title: '知识库管理', requiresAdmin: true }
+        },
+        {
+          path: 'admin/handoff-tickets',
+          name: 'admin-handoff-tickets',
+          component: () => import('../views/admin/HandoffTicketsView.vue'),
+          meta: { title: '转人工工单', requiresAdmin: true }
         }
       ]
     },

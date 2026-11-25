@@ -6,6 +6,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -18,6 +19,7 @@ import com.healbo.hospital.DepartmentRepository;
 import com.healbo.identity.CustomUserDetailsService;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -52,6 +54,36 @@ class KnowledgeAdminControllerTest {
 
     @MockitoBean
     private CustomUserDetailsService userDetailsService;
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void adminListsKnowledgeAcrossStatuses() throws Exception {
+        KnowledgeDocument draft = document(1L);
+        KnowledgeDocument approved = document(2L);
+        approved.approve(Instant.parse("2026-01-01T00:00:00Z"));
+        KnowledgeDocument archived = document(3L);
+        archived.archive();
+        when(documents.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(draft, approved, archived));
+
+        mvc.perform(get("/api/admin/knowledge"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[0].status").value("DRAFT"))
+            .andExpect(jsonPath("$[1].status").value("APPROVED"))
+            .andExpect(jsonPath("$[2].status").value("ARCHIVED"));
+
+        verify(documents).findAllByOrderByCreatedAtDesc();
+        verifyNoInteractions(indexService);
+    }
+
+    @Test
+    @WithMockUser(roles = "PATIENT")
+    void patientCannotListKnowledge() throws Exception {
+        mvc.perform(get("/api/admin/knowledge"))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+        verifyNoInteractions(documents, indexService);
+    }
 
     @Test
     @WithMockUser(roles = "PATIENT")

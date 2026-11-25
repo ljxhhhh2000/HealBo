@@ -1,0 +1,354 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { ElAlert, ElEmpty, ElMessage } from 'element-plus'
+import {
+  createConversation,
+  evaluateTriage,
+  listConversations,
+  loadConversation,
+  sendMessage
+} from '../api/ai'
+import { api } from '../api/http'
+import ConversationList from '../components/chat/ConversationList.vue'
+import MessageComposer from '../components/chat/MessageComposer.vue'
+import MessageList from '../components/chat/MessageList.vue'
+import TriagePanel from '../components/chat/TriagePanel.vue'
+import type { ChatMessage, Conversation, Department, TriageResult } from '../types/ai'
+import { latestAnswerSources } from '../utils/chat'
+
+const conversations = ref<Conversation[]>([])
+const messages = ref<ChatMessage[]>([])
+const departments = ref<Department[]>([])
+const selectedId = ref<string | null>(null)
+const triageResult = ref<TriageResult | null>(null)
+const handoffMessage = ref('')
+const draft = ref('')
+const loadingList = ref(false)
+const loadingConversation = ref(false)
+const creating = ref(false)
+const sending = ref(false)
+const errorMessage = ref('')
+
+const selectedConversation = computed(
+  () => conversations.value.find((conversation) => conversation.id === selectedId.value) ?? null
+)
+const sources = computed(() => latestAnswerSources(messages.value))
+
+function messageFor(error: unknown, fallback: string) {
+  return error instanceof Error ? error.message : fallback
+}
+
+async function refreshConversations() {
+  loadingList.value = true
+  try {
+    conversations.value = await listConversations()
+  } catch (error) {
+    errorMessage.value = messageFor(error, '对话列表加载失败')
+  } finally {
+    loadingList.value = false
+  }
+}
+
+async function selectConversation(id: string) {
+  if (sending.value || loadingConversation.value || selectedId.value === id) return
+  selectedId.value = id
+  triageResult.value = null
+  handoffMessage.value = ''
+  messages.value = []
+  errorMessage.value = ''
+  loadingConversation.value = true
+  try {
+    const session = await loadConversation(id)
+    if (selectedId.value === id) messages.value = session.messages
+  } catch (error) {
+    errorMessage.value = messageFor(error, '对话加载失败')
+  } finally {
+    loadingConversation.value = false
+  }
+}
+
+async function startConversation() {
+  if (creating.value || sending.value) return
+  creating.value = true
+  errorMessage.value = ''
+  try {
+    const conversation = await createConversation()
+    conversations.value = [conversation, ...conversations.value]
+    await selectConversation(conversation.id)
+  } catch (error) {
+    errorMessage.value = messageFor(error, '新建对话失败')
+    ElMessage.error(errorMessage.value)
+  } finally {
+    creating.value = false
+  }
+}
+
+async function submitMessage() {
+  const conversationId = selectedId.value
+  const content = draft.value.trim()
+  if (!conversationId || !content || sending.value) return
+
+  sending.value = true
+  errorMessage.value = ''
+  triageResult.value = null
+  handoffMessage.value = ''
+  try {
+    await sendMessage(conversationId, content)
+    draft.value = ''
+    const session = await loadConversation(conversationId)
+    if (selectedId.value === conversationId) messages.value = session.messages
+
+    const response = await evaluateTriage(content, conversationId)
+    if (selectedId.value === conversationId) {
+      triageResult.value = response.result
+      handoffMessage.value = response.handoffMessage ?? ''
+    }
+    await refreshConversations()
+  } catch (error) {
+    errorMessage.value = messageFor(error, '消息发送或分诊失败')
+    ElMessage.error(errorMessage.value)
+  } finally {
+    sending.value = false
+  }
+}
+
+onMounted(async () => {
+  loadingList.value = true
+  try {
+    const [conversationList, departmentList] = await Promise.all([
+      listConversations(),
+      api<Department[]>('/departments')
+    ])
+    conversations.value = conversationList
+    departments.value = departmentList
+    if (conversationList[0]) await selectConversation(conversationList[0].id)
+  } catch (error) {
+    errorMessage.value = messageFor(error, '工作台加载失败')
+  } finally {
+    loadingList.value = false
+  }
+})
+</script>
+
+<template>
+  <section class="chat-workspace" aria-label="桌面健康咨询工作台">
+    <ConversationList
+      :conversations="conversations"
+      :selected-id="selectedId"
+      :loading="loadingList"
+      :creating="creating"
+      @select="selectConversation"
+      @create="startConversation"
+    />
+
+    <main class="chat-main">
+      <header class="chat-heading">
+        <div>
+          <p class="eyebrow">AI 健康咨询</p>
+          <h1>{{ selectedConversation?.title || '新对话' }}</h1>
+        </div>
+        <span class="desktop-label">桌面工作台</span>
+      </header>
+
+      <el-alert
+        v-if="errorMessage"
+        class="workspace-error"
+        :title="errorMessage"
+        type="error"
+        show-icon
+        :closable="false"
+      />
+
+      <MessageList :messages="messages" :loading="loadingConversation" :sending="sending" />
+      <MessageComposer
+        v-model="draft"
+        :disabled="!selectedId || loadingConversation"
+        :sending="sending"
+        @submit="submitMessage"
+      />
+      <p v-if="!selectedId" class="new-conversation-hint">请先新建对话，再描述您的症状。</p>
+    </main>
+
+    <aside class="insights-panel" aria-label="分诊与资料来源">
+      <header class="insights-heading">
+        <div>
+          <p class="eyebrow">本次咨询</p>
+          <h2>分诊与来源</h2>
+        </div>
+      </header>
+      <div class="insights-content">
+        <TriagePanel
+          :result="triageResult"
+          :departments="departments"
+          :handoff-message="handoffMessage || undefined"
+        />
+
+        <section class="sources-section" aria-labelledby="sources-title">
+          <div class="section-heading">
+            <h3 id="sources-title">回答来源</h3>
+            <span>{{ sources.length }} 条</span>
+          </div>
+          <ul v-if="sources.length" class="source-list">
+            <li v-for="source in sources" :key="source.chunkId">
+              <strong>{{ source.title }}</strong>
+              <span>版本 {{ source.version }} · 片段 {{ source.chunkId }}</span>
+            </li>
+          </ul>
+          <el-empty v-else description="暂无引用来源" :image-size="54" />
+        </section>
+      </div>
+    </aside>
+  </section>
+</template>
+
+<style scoped>
+.chat-workspace {
+  display: grid;
+  width: 100%;
+  min-width: 1120px;
+  height: 100%;
+  min-height: 0;
+  grid-template-columns: 270px minmax(420px, 1fr) 330px;
+  overflow: hidden;
+  background: #f5f7fb;
+}
+
+.chat-main {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.chat-heading,
+.insights-heading {
+  display: flex;
+  min-height: 82px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 24px;
+  border-bottom: 1px solid #e4e9f2;
+  background: #fff;
+}
+
+.chat-heading {
+  padding-left: 28px;
+}
+
+.eyebrow {
+  margin: 0 0 5px;
+  color: #1f6feb;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  color: #172033;
+}
+
+h1 {
+  font-size: 18px;
+}
+
+h2 {
+  font-size: 17px;
+}
+
+.desktop-label {
+  padding: 5px 10px;
+  border-radius: 14px;
+  background: #eef3fb;
+  color: #667085;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.workspace-error {
+  margin: 14px 24px 0;
+}
+
+.new-conversation-hint {
+  margin: 0;
+  padding: 0 24px 12px;
+  background: #fff;
+  color: #d09200;
+  font-size: 12px;
+  text-align: right;
+}
+
+.insights-panel {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  border-left: 1px solid #e4e9f2;
+  background: #fff;
+}
+
+.insights-heading {
+  flex: 0 0 auto;
+}
+
+.insights-content {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px;
+}
+
+.sources-section {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid #eef1f6;
+}
+
+.section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.section-heading h3 {
+  font-size: 14px;
+}
+
+.section-heading span {
+  color: #98a2b3;
+  font-size: 12px;
+}
+
+.source-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.source-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 12px;
+  border: 1px solid #e4e9f2;
+  border-radius: 8px;
+  background: #fafbfd;
+}
+
+.source-list strong {
+  color: #25324a;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.source-list span {
+  color: #98a2b3;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+</style>
