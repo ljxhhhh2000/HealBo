@@ -11,6 +11,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.healbo.common.ApiErrorWriter;
 import com.healbo.common.GlobalExceptionHandler;
+import com.healbo.conversation.TriageSessionRepository;
+import com.healbo.hospital.DepartmentRepository;
 import com.healbo.identity.CurrentUser;
 import com.healbo.security.AiRateLimiter;
 import java.util.List;
@@ -71,6 +73,26 @@ class TriageControllerTest {
     }
 
     @Test
+    void quotaExhaustedPatientStillReceivesDeterministicEmergencyGuidance() throws Exception {
+        when(rateLimiter.tryAcquire("synthetic-patient-1")).thenReturn(false);
+        TriageAssistant assistant = mock(TriageAssistant.class);
+        TriageService emergencyService = new TriageService(new EmergencyRuleEngine(), assistant,
+            mock(DepartmentRepository.class), mock(TriageSessionRepository.class), new SensitiveDataSanitizer());
+        MockMvc emergencyMvc = mvc(emergencyService);
+
+        emergencyMvc.perform(post("/api/triage/evaluate")
+                .principal(authentication())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"symptoms\":\"severe chest pain\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.urgency").value("EMERGENCY"))
+            .andExpect(jsonPath("$.requiresEmergencyCare").value(true))
+            .andExpect(jsonPath("$.reasons[0]").value(org.hamcrest.Matchers.containsString("120")));
+
+        verifyNoInteractions(assistant, rateLimiter);
+    }
+
+    @Test
     void blankSymptomsAreRejectedBeforeRateLimiterOrService() throws Exception {
         mvc.perform(post("/api/triage/evaluate")
                 .principal(authentication())
@@ -82,8 +104,12 @@ class TriageControllerTest {
     }
 
     private MockMvc mvc() {
+        return mvc(service);
+    }
+
+    private MockMvc mvc(TriageService triageService) {
         ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
-        return MockMvcBuilders.standaloneSetup(new TriageController(service, rateLimiter))
+        return MockMvcBuilders.standaloneSetup(new TriageController(triageService, rateLimiter, new EmergencyRuleEngine()))
             .setControllerAdvice(new GlobalExceptionHandler(new ApiErrorWriter(objectMapper)))
             .build();
     }

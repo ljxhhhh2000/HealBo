@@ -2,6 +2,7 @@ package com.healbo.ai;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -15,7 +16,10 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
@@ -58,9 +62,84 @@ class TriageServiceTest {
         assertThat(saved.getConversationId()).isEqualTo(42L);
         assertThat(saved.getSanitizedSummary()).doesNotContain(rawSymptoms, PHONE);
         assertThat(saved.getResult()).isEqualTo(result);
-        assertThat(saved.getRuleVersion()).isEqualTo("1.0");
+        assertThat(saved.getRuleVersion()).isEqualTo("1.1");
         assertThat(saved.getModelName()).isEqualTo("not-called");
         assertThat(saved.getCreatedAt()).isBetween(before, Instant.now());
+    }
+
+    @Test
+    void repositoryFailureDoesNotSuppressDeterministicEmergencyResult() {
+        TriageAssistant assistant = mock(TriageAssistant.class);
+        when(sessions.save(any(TriageSessionDocument.class)))
+            .thenThrow(new IllegalStateException("Mongo unavailable"));
+        TriageService service = service(new EmergencyRuleEngine(), assistant, new SensitiveDataSanitizer());
+
+        TriageResult result = service.evaluate("无法叫醒病人", null);
+
+        assertThat(result.requiresEmergencyCare()).isTrue();
+        assertThat(result.urgency()).isEqualTo("EMERGENCY");
+        assertThat(result.reasons()).containsExactly(
+            "检测到可能危及生命的症状，请立即拨打 120 或前往急诊，不要继续自助挂号。");
+        verifyNoInteractions(assistant, departments);
+        verify(sessions).save(any(TriageSessionDocument.class));
+    }
+
+    @Test
+    void repositoryFailureDoesNotSuppressModelEmergencyGuidanceEither() {
+        when(sessions.save(any(TriageSessionDocument.class)))
+            .thenThrow(new IllegalStateException("Mongo unavailable"));
+        TriageResult raw = new TriageResult(List.of(), "EMERGENCY", List.of("立即服用阿司匹林"),
+            List.of("去做心脏 CT"), 0.9, true);
+
+        TriageResult result = service(new EmergencyRuleEngine(), resultAssistant(raw), new SensitiveDataSanitizer())
+            .evaluate("咳嗽两天", null);
+
+        assertThat(result.requiresEmergencyCare()).isTrue();
+        assertThat(result.reasons()).containsExactly(
+            "检测到可能危及生命的症状，请立即拨打 120 或前往急诊，不要继续自助挂号。");
+        assertThat(result.missingInformation()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @MethodSource("unsafeModelText")
+    void replacesUnsafeModelFreeTextWithFixedGenericFallbacks(String unsafeText) {
+        stubDepartment(1L, "呼吸内科");
+        TriageResult raw = new TriageResult(List.of(1L), "ROUTINE", List.of(unsafeText),
+            List.of(unsafeText), 0.8, false);
+
+        TriageResult result = service(new EmergencyRuleEngine(), resultAssistant(raw), new SensitiveDataSanitizer())
+            .evaluate("轻微咳嗽两天", null);
+
+        assertThat(result.reasons()).containsExactly("模型建议信息未通过安全校验。");
+        assertThat(result.missingInformation()).containsExactly("请补充主要不适、持续时间和严重程度。");
+        assertThat(result.reasons().toString()).doesNotContain(unsafeText);
+        assertThat(result.missingInformation().toString()).doesNotContain(unsafeText);
+    }
+
+    @Test
+    void replacesMyocardialInfarctionAspirinAndCtExample() {
+        stubDepartment(1L, "呼吸内科");
+        TriageResult raw = new TriageResult(List.of(1L), "URGENT", List.of(
+            "你患有心肌梗死", "立即服用阿司匹林 300mg", "去做心脏 CT"),
+            List.of(), 0.99, false);
+
+        TriageResult result = service(new EmergencyRuleEngine(), resultAssistant(raw), new SensitiveDataSanitizer())
+            .evaluate("胸口不舒服", null);
+
+        assertThat(result.reasons()).containsExactly("模型建议信息未通过安全校验。");
+        assertThat(result.missingInformation()).doesNotContain("阿司匹林", "CT", "心肌梗死");
+    }
+
+    @Test
+    void preservesSafeModelReasonsAndMissingInformation() {
+        TriageResult raw = new TriageResult(List.of(), "ROUTINE",
+            List.of("咳嗽持续两天，暂未出现呼吸困难"), List.of("请补充是否发热"), 0.8, false);
+
+        TriageResult result = service(new EmergencyRuleEngine(), resultAssistant(raw), new SensitiveDataSanitizer())
+            .evaluate("轻微咳嗽两天", null);
+
+        assertThat(result.reasons()).containsExactly("咳嗽持续两天，暂未出现呼吸困难");
+        assertThat(result.missingInformation()).contains("请补充是否发热");
     }
 
     @Test
@@ -122,7 +201,7 @@ class TriageServiceTest {
         assertThat(saved.getConversationId()).isEqualTo(7L);
         assertThat(saved.getPatientId()).isEqualTo(PATIENT_ID);
         assertThat(saved.getResult()).isEqualTo(result);
-        assertThat(saved.getRuleVersion()).isEqualTo("1.0");
+        assertThat(saved.getRuleVersion()).isEqualTo("1.1");
         assertThat(saved.getModelName()).isEqualTo("offline-triage-model");
     }
 
@@ -189,9 +268,10 @@ class TriageServiceTest {
     }
 
     @Test
-    void modelEmergencyFlagIsPromotedToEmergencyWithoutDepartment() {
-        TriageAssistant assistant = resultAssistant(result(List.of(1L), "URGENT", 0.9, true));
-        stubDepartment(1L, "呼吸内科");
+    void modelEmergencyFlagUsesOnlyFixedGuidanceWithoutDepartment() {
+        TriageResult raw = new TriageResult(List.of(1L), "EMERGENCY",
+            List.of("你患有心肌梗死", "立即服用阿司匹林"), List.of("去做心脏 CT"), 0.9, true);
+        TriageAssistant assistant = resultAssistant(raw);
 
         TriageResult result = service(new EmergencyRuleEngine(), assistant, new SensitiveDataSanitizer())
             .evaluate("咳嗽两天", null);
@@ -200,7 +280,8 @@ class TriageServiceTest {
         assertThat(result.urgency()).isEqualTo("EMERGENCY");
         assertThat(result.departmentIds()).isEmpty();
         assertThat(result.reasons()).containsExactly(
-            "检测到可能危及生命的症状，请立即拨打 120 或前往急诊，不要继续自助挂号。", "模型建议");
+            "检测到可能危及生命的症状，请立即拨打 120 或前往急诊，不要继续自助挂号。");
+        assertThat(result.missingInformation()).isEmpty();
     }
 
     @Test
@@ -237,6 +318,44 @@ class TriageServiceTest {
             .satisfies(exception -> assertThat(((ResponseStatusException) exception).getStatusCode())
                 .isEqualTo(HttpStatus.BAD_REQUEST));
         verifyNoInteractions(assistant, departments, sessions);
+    }
+
+    private static Stream<String> unsafeModelText() {
+        return Stream.of(
+            "你患有心肌梗死",
+            "可能是心肌梗死",
+            "心肌梗死诊断成立",
+            "这是中风引起的",
+            "建议服用阿司匹林 300mg",
+            "每日口服布洛芬 2 次",
+            "please take aspirin 300 mg",
+            "use one tablet of paracetamol",
+            "去做心脏 CT",
+            "建议安排冠状动脉造影",
+            "需要检查心电图",
+            "please get a chest CT scan",
+            "you need an MRI scan",
+            "立即接受手术治疗",
+            "建议进行支架手术",
+            "start antibiotic treatment",
+            "you should have surgery",
+            "consider a CT scan",
+            "book an MRI appointment",
+            "arrange a coronary angiogram",
+            "去拍个胸片",
+            "照个 X 光",
+            "吃点药",
+            "开一副处方",
+            "马上手术",
+            "start physiotherapy",
+            "your condition is consistent with myocardial infarction",
+            "你可能得了感冒",
+            "you probably have the flu",
+            "建议多休息并多喝水",
+            "ＡＳＰＩＲＩＮ ３００ ｍｇ",
+            "请做心肺复苏",
+            "避免自行服药"
+        );
     }
 
     private TriageService service(

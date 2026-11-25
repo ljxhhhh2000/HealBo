@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -19,6 +21,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class TriageService {
+    private static final Logger logger = LoggerFactory.getLogger(TriageService.class);
     private static final double MINIMUM_CONFIDENCE = 0.55;
     private static final String EMERGENCY_SUMMARY = "[紧急症状，原文未保存]";
     private static final String CONSERVATIVE_GUIDANCE =
@@ -57,8 +60,8 @@ public class TriageService {
 
         EmergencyRule emergency = rules.evaluate(symptoms);
         if (emergency.emergency()) {
-            TriageResult result = emergencyResult(emergency.message(), List.of(), List.of(), 1.0);
-            persist(patientId, conversationId, EMERGENCY_SUMMARY, result, "not-called");
+            TriageResult result = emergencyResult(emergency.message(), 1.0);
+            persistBestEffort(patientId, conversationId, EMERGENCY_SUMMARY, result, "not-called");
             return result;
         }
 
@@ -71,7 +74,12 @@ public class TriageService {
             + "不做诊断、处方或个体化检查建议。信息不足时降低置信度并列出缺失信息。\n"
             + "可用科室：\n" + availableDepartments + "\n症状：" + sanitized;
         TriageResult result = normalize(assistant.evaluate(prompt, availableDepartments));
-        persist(patientId, conversationId, sanitized, result, modelName());
+        String resolvedModelName = modelName();
+        if (result.requiresEmergencyCare()) {
+            persistBestEffort(patientId, conversationId, sanitized, result, resolvedModelName);
+        } else {
+            persist(patientId, conversationId, sanitized, result, resolvedModelName);
+        }
         return result;
     }
 
@@ -82,16 +90,17 @@ public class TriageService {
         }
 
         double confidence = clampConfidence(raw.confidence());
-        List<String> reasons = cleanStrings(raw.reasons());
-        List<String> missingInformation = cleanStrings(raw.missingInformation());
         String urgency = raw.urgency() == null ? "" : raw.urgency().trim().toUpperCase();
         boolean validUrgency = Set.of("EMERGENCY", "URGENT", "ROUTINE").contains(urgency);
         boolean requiresEmergencyCare = raw.requiresEmergencyCare() || "EMERGENCY".equals(urgency);
 
         if (requiresEmergencyCare) {
-            return emergencyResult(EMERGENCY_GUIDANCE, reasons, missingInformation, confidence);
+            return emergencyResult(EMERGENCY_GUIDANCE, confidence);
         }
 
+        List<String> reasons = cleanStrings(raw.reasons(), ModelTextPolicy.REASON_FALLBACK);
+        List<String> missingInformation = cleanStrings(
+            raw.missingInformation(), ModelTextPolicy.MISSING_INFORMATION_FALLBACK);
         List<Long> validDepartmentIds = new ArrayList<>();
         boolean invalidDepartment = false;
         if (raw.departmentIds() != null) {
@@ -134,17 +143,9 @@ public class TriageService {
         );
     }
 
-    private static TriageResult emergencyResult(
-            String reason,
-            List<String> reasons,
-            List<String> missingInformation,
-            double confidence
-    ) {
-        List<String> emergencyReasons = new ArrayList<>();
-        emergencyReasons.add(reason);
-        emergencyReasons.addAll(reasons);
-        return new TriageResult(List.of(), "EMERGENCY", List.copyOf(emergencyReasons),
-            List.copyOf(missingInformation), clampConfidence(confidence), true);
+    private static TriageResult emergencyResult(String reason, double confidence) {
+        return new TriageResult(List.of(), "EMERGENCY", List.of(reason), List.of(),
+            clampConfidence(confidence), true);
     }
 
     private String availableDepartments() {
@@ -155,6 +156,20 @@ public class TriageService {
         return activeDepartments.stream()
             .map(department -> department.getId() + ":" + department.getName())
             .collect(Collectors.joining("\n", "- ", ""));
+    }
+
+    private void persistBestEffort(
+            String patientId,
+            Long conversationId,
+            String sanitizedSummary,
+            TriageResult result,
+            String modelName
+    ) {
+        try {
+            persist(patientId, conversationId, sanitizedSummary, result, modelName);
+        } catch (RuntimeException exception) {
+            logger.warn("Could not persist emergency triage session; returning emergency guidance", exception);
+        }
     }
 
     private void persist(
@@ -180,13 +195,13 @@ public class TriageService {
         return Math.max(0.0, Math.min(1.0, confidence));
     }
 
-    private static List<String> cleanStrings(List<String> values) {
+    private static List<String> cleanStrings(List<String> values, String unsafeFallback) {
         if (values == null) {
             return new ArrayList<>();
         }
         return values.stream()
             .filter(value -> value != null && !value.isBlank())
-            .map(String::trim)
+            .map(value -> ModelTextPolicy.sanitize(value, unsafeFallback))
             .distinct()
             .collect(Collectors.toCollection(ArrayList::new));
     }

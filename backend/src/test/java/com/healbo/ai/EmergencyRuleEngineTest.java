@@ -27,7 +27,24 @@ class EmergencyRuleEngineTest {
         "一侧肢体突然无力",
         "呼吸困难，快要窒息",
         "SEVERE CHEST PAIN AND TROUBLE BREATHING",
-        "大量出血，血流不止"
+        "大量出血，血流不止",
+        "我胸口剧痛，没有呼吸困难",
+        "胸痛很严重",
+        "胸口疼得受不了",
+        "chest pain is severe",
+        "我胸闷，并且呼吸困难",
+        "胸闷，呼吸困难",
+        "胸口痛，放射到左臂和后背",
+        "胸口剧痛，疼到左肩",
+        "右边手脚突然没力",
+        "血一直流，止不住",
+        "无法叫醒病人",
+        "severe chest pain",
+        "severe chest pain radiating to the left arm and back",
+        "cannot wake the patient",
+        "the patient is in a coma",
+        "不能叫醒病人",
+        "the bleeding will not stop"
     })
     void blocksEachRequiredEmergencyCategory(String symptoms) {
         var result = engine.evaluate(symptoms);
@@ -56,6 +73,45 @@ class EmergencyRuleEngineTest {
         var result = engine.evaluate("我轻微胸口酸痛，想咨询挂号");
 
         assertThat(result.emergency()).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "我没有失去意识，也没有昏迷",
+        "三个月前晕倒过，现在已恢复",
+        "我没有出现严重呼吸困难",
+        "我没有胸闷，今天有呼吸困难",
+        "否认胸部剧痛，目前只是轻微咳嗽",
+        "胸痛不严重，只是轻微不适",
+        "胸口疼痛不太严重",
+        "三个月前有过严重胸痛，现在已缓解",
+        "denies loss of consciousness and coma",
+        "had severe chest pain three months ago and has recovered",
+        "I had severe chest pain but it has resolved",
+        "I do not have severe chest pain",
+        "I have never experienced loss of consciousness",
+        "胸口剧痛已经好了"
+    })
+    void doesNotFlagExplicitlyNegatedOrResolvedHistoricalSymptoms(String symptoms) {
+        var result = engine.evaluate(symptoms);
+
+        assertThat(result.emergency()).isFalse();
+        assertThat(result.message()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "我没有失去意识，但右边手脚突然没力",
+        "没有呼吸困难，但胸口剧痛",
+        "否认昏迷，目前仍无法叫醒",
+        "不确定是否失去意识",
+        "以前晕倒过，今天又晕倒了"
+    })
+    void keepsClauseBoundariesAndEscalatesUncertainOrCurrentSymptoms(String symptoms) {
+        var result = engine.evaluate(symptoms);
+
+        assertThat(result.emergency()).isTrue();
+        assertThat(result.message()).contains("120");
     }
 
     @Test

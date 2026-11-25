@@ -18,10 +18,12 @@ import org.springframework.web.server.ResponseStatusException;
 public class TriageController {
     private final TriageService triageService;
     private final AiRateLimiter rateLimiter;
+    private final EmergencyRuleEngine rules;
 
-    public TriageController(TriageService triageService, AiRateLimiter rateLimiter) {
+    public TriageController(TriageService triageService, AiRateLimiter rateLimiter, EmergencyRuleEngine rules) {
         this.triageService = triageService;
         this.rateLimiter = rateLimiter;
+        this.rules = rules;
     }
 
     public record EvaluateRequest(@NotBlank String symptoms, Long conversationId) {}
@@ -29,7 +31,8 @@ public class TriageController {
     @PostMapping("/evaluate")
     public TriageResult evaluate(@Valid @RequestBody EvaluateRequest request, Authentication authentication) {
         String patientId = patientId(authentication);
-        if (!rateLimiter.tryAcquire(patientId)) {
+        boolean emergency = rules.evaluate(request.symptoms()).emergency();
+        if (!emergency && !rateLimiter.tryAcquire(patientId)) {
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Rate limit exceeded");
         }
         return triageService.evaluate(request.symptoms(), request.conversationId(), patientId);
