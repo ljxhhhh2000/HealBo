@@ -24,13 +24,13 @@ const router = createRouter({
         {
           path: 'admin/departments',
           name: 'admin-departments',
-          component: () => import('../views/DashboardView.vue'),
+          component: () => import('../views/admin/DepartmentsView.vue'),
           meta: { title: '科室管理', requiresAdmin: true }
         },
         {
           path: 'admin/doctors',
           name: 'admin-doctors',
-          component: () => import('../views/DashboardView.vue'),
+          component: () => import('../views/admin/DoctorsView.vue'),
           meta: { title: '医生管理', requiresAdmin: true }
         }
       ]

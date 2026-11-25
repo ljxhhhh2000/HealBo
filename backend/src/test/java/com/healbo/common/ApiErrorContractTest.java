@@ -9,6 +9,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.healbo.hospital.DepartmentRepository;
+import com.healbo.hospital.DoctorRepository;
 import com.healbo.identity.UserRepository;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.validation.Valid;
@@ -57,6 +59,12 @@ class ApiErrorContractTest {
 
     @MockitoBean
     private UserRepository users;
+
+    @MockitoBean
+    private DepartmentRepository departments;
+
+    @MockitoBean
+    private DoctorRepository doctors;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 

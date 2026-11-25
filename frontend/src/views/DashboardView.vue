@@ -1,12 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { useRoute } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 
-const route = useRoute()
 const auth = useAuthStore()
-const pageTitle = computed(() => typeof route.meta.title === 'string' ? route.meta.title : '智能咨询')
-const isAdminPage = computed(() => route.meta.requiresAdmin === true)
 </script>
 
 <template>
@@ -14,19 +9,12 @@ const isAdminPage = computed(() => route.meta.requiresAdmin === true)
     <header class="page-heading">
       <div>
         <p class="greeting">{{ auth.user?.username }}，欢迎回来</p>
-        <h1 id="page-title">{{ pageTitle }}</h1>
+        <h1 id="page-title">智能咨询</h1>
       </div>
       <el-tag type="info" effect="plain">桌面工作台</el-tag>
     </header>
 
-    <el-card v-if="isAdminPage" class="placeholder-card" shadow="never">
-      <template #header>
-        <strong>管理页面占位</strong>
-      </template>
-      <p>该路由已预留并限制为管理员访问，管理功能将在后续任务中接入。</p>
-    </el-card>
-
-    <el-card v-else class="workspace-card" shadow="never">
+    <el-card class="workspace-card" shadow="never">
       <template #header>
         <strong>当前对话</strong>
       </template>
@@ -61,14 +49,8 @@ h1 {
   font-size: 24px;
 }
 
-.placeholder-card,
 .workspace-card {
   border-radius: 10px;
-}
-
-.placeholder-card p {
-  margin: 0;
-  color: #667085;
 }
 
 .reserved-note {
