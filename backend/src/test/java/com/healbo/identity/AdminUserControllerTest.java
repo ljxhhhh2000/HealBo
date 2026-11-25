@@ -181,6 +181,33 @@ class AdminUserControllerTest {
             .andExpect(jsonPath("$.username").value(username));
     }
 
+    @ParameterizedTest
+    @MethodSource("validPaddedUsernames")
+    @WithMockUser(roles = "ADMIN")
+    void adminCreatesAccountAfterTrimmingPaddedUsername(
+            String submittedUsername,
+            String normalizedUsername
+    ) throws Exception {
+        when(passwordEncoder.encode(PASSWORD)).thenReturn(ENCODED_PASSWORD);
+        when(users.save(any(UserDocument.class))).thenAnswer(invocation -> {
+            UserDocument user = invocation.getArgument(0);
+            ReflectionTestUtils.setField(user, "id", "padded-username-user");
+            return user;
+        });
+
+        mvc.perform(post("/api/admin/accounts")
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(accountJson(submittedUsername, PASSWORD, "PATIENT")))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.username").value(normalizedUsername));
+
+        ArgumentCaptor<UserDocument> saved = ArgumentCaptor.forClass(UserDocument.class);
+        verify(users).save(saved.capture());
+        assertThat(saved.getValue().getUsername()).isEqualTo(normalizedUsername);
+        verify(users).existsByUsername(normalizedUsername);
+    }
+
     @Test
     @WithMockUser(roles = "ADMIN")
     void duplicateUsernameReturnsStableConflictWithoutEncodingOrSaving() throws Exception {
@@ -297,10 +324,20 @@ class AdminUserControllerTest {
         );
     }
 
+    private static Stream<Arguments> validPaddedUsernames() {
+        return Stream.of(
+            Arguments.of(" abc ", "abc"),
+            Arguments.of(" a" + "u".repeat(49) + " ", "a" + "u".repeat(49))
+        );
+    }
+
     private static Stream<Arguments> invalidAccountRequests() throws JsonProcessingException {
         return Stream.of(
             Arguments.of(accountJson("ab", PASSWORD, "PATIENT"), "username"),
             Arguments.of(accountJson("u".repeat(51), PASSWORD, "PATIENT"), "username"),
+            Arguments.of(accountJson(" a ", PASSWORD, "PATIENT"), "username"),
+            Arguments.of(accountJson(" ab ", PASSWORD, "PATIENT"), "username"),
+            Arguments.of(accountJson(" a" + "u".repeat(50) + " ", PASSWORD, "PATIENT"), "username"),
             Arguments.of(accountJson("   ", PASSWORD, "PATIENT"), "username"),
             Arguments.of("{\"password\":\"Password@123\",\"role\":\"PATIENT\"}", "username"),
             Arguments.of(accountJson("testuser", "1234567", "PATIENT"), "password"),

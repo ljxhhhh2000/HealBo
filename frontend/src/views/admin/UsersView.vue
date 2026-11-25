@@ -18,6 +18,7 @@ import {
   type FormRules
 } from 'element-plus'
 import { api } from '../../api/http'
+import { normalizeUsername, usernameValidationError } from './username'
 
 type Role = 'PATIENT' | 'ADMIN'
 
@@ -42,7 +43,13 @@ const form = reactive({
 const rules: FormRules = {
   username: [
     { required: true, whitespace: true, message: '请输入测试账号用户名', trigger: 'blur' },
-    { min: 3, max: 50, message: '用户名长度必须为 3–50 个字符', trigger: 'blur' }
+    {
+      validator: (_rule, value: string, callback) => {
+        const error = usernameValidationError(value)
+        callback(error ? new Error(error) : undefined)
+      },
+      trigger: 'blur'
+    }
   ],
   password: [
     { required: true, message: '请输入初始密码', trigger: 'blur' },
@@ -65,6 +72,7 @@ async function loadAccounts() {
 
 async function createAccount() {
   if (!formRef.value || submitting.value) return
+  form.username = normalizeUsername(form.username)
   try {
     await formRef.value.validate()
   } catch {
@@ -76,7 +84,7 @@ async function createAccount() {
   try {
     await api<TestAccount>('/admin/accounts', {
       method: 'POST',
-      body: JSON.stringify({ ...form, username: form.username.trim() })
+      body: JSON.stringify({ ...form })
     })
     formRef.value.resetFields()
     ElMessage.success('测试账号创建成功')
@@ -159,7 +167,6 @@ onMounted(loadAccounts)
             <el-input
               v-model="form.username"
               name="username"
-              maxlength="50"
               placeholder="3–50 个字符"
               autocomplete="off"
             />

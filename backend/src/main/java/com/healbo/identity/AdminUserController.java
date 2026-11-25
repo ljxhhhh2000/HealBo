@@ -51,7 +51,13 @@ public class AdminUserController {
         @NotBlank(message = "Role is required")
         @Pattern(regexp = "PATIENT|ADMIN", message = "Role must be PATIENT or ADMIN")
         String role
-    ) {}
+    ) {
+        public CreateAccountRequest(String username, String password, String role) {
+            this.username = username == null ? null : username.trim();
+            this.password = password;
+            this.role = role;
+        }
+    }
 
     @GetMapping
     public List<AdminUserView> listAccounts() {
@@ -63,7 +69,7 @@ public class AdminUserController {
             @Valid @RequestBody CreateAccountRequest request,
             HttpServletRequest servletRequest
     ) {
-        String username = request.username().trim();
+        String username = request.username();
         if (users.existsByUsername(username)) {
             return duplicateResponse(servletRequest);
         }
