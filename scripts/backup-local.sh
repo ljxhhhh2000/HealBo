@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# Local maintenance-window backup only; this is not an online HA snapshot.
+# Application writers are stopped before logical dumps, and every backing
+# service is stopped before filesystem volumes are archived. The full stack is
+# restarted and health-checked on both success and failure.
 set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -41,12 +45,40 @@ done
 
 mkdir -p "$BACKUP_DIR"
 STAGING_DIR="$(mktemp -d "$BACKUP_DIR/.staging.XXXXXX")"
-trap 'rm -rf "$STAGING_DIR"' EXIT
 BACKUP_MOUNT="$(docker_path "$STAGING_DIR")"
+maintenance_started=false
+
+restart_stack() {
+  printf 'Restarting the full Compose stack and waiting for health...\n'
+  "${COMPOSE[@]}" up -d --wait --wait-timeout 300
+}
+
+on_exit() {
+  local exit_code=$?
+  trap - EXIT
+  if [[ "$maintenance_started" == true ]]; then
+    if ! restart_stack; then
+      printf 'Failed to restore the full stack to a healthy state.\n' >&2
+      if ((exit_code == 0)); then
+        exit_code=1
+      fi
+    fi
+  fi
+  rm -rf -- "$STAGING_DIR" || true
+  exit "$exit_code"
+}
+trap on_exit EXIT
+
+printf 'Local maintenance backup: application and infrastructure will be temporarily stopped.\n'
+printf 'This is not an online HA snapshot.\n'
+maintenance_started=true
+printf 'Stopping API and Web writers...\n'
+"${COMPOSE[@]}" stop healbo-api healbo-web
 
 printf 'Backing up MySQL...\n'
 "${COMPOSE[@]}" exec -T healbo-mysql \
-  mysqldump -uhealbo -phealbo_local_only --no-tablespaces healbo > "$STAGING_DIR/mysql.sql"
+  mysqldump -uhealbo -phealbo_local_only --no-tablespaces \
+  --single-transaction --quick healbo > "$STAGING_DIR/mysql.sql"
 if ! grep -q '^-- Dump completed on' "$STAGING_DIR/mysql.sql"; then
   printf 'MySQL dump did not complete; refusing to publish the backup.\n' >&2
   exit 1
@@ -55,6 +87,9 @@ fi
 printf 'Backing up MongoDB...\n'
 "${COMPOSE[@]}" exec -T healbo-mongo \
   mongodump --uri=mongodb://localhost:27017/healbo --archive > "$STAGING_DIR/mongo.archive"
+
+printf 'Stopping MySQL, MongoDB, Milvus, etcd, and MinIO before volume archiving...\n'
+"${COMPOSE[@]}" stop healbo-milvus healbo-etcd healbo-minio healbo-mongo healbo-mysql
 
 printf 'Backing up Milvus volume...\n'
 MSYS_NO_PATHCONV=1 docker run --rm \
@@ -88,6 +123,9 @@ done
   cd "$STAGING_DIR"
   sha256sum "${ARTIFACTS[@]}" > SHA256SUMS
 )
+
+restart_stack
+maintenance_started=false
 
 for artifact in "${ARTIFACTS[@]}" SHA256SUMS; do
   mv -f -- "$STAGING_DIR/$artifact" "$BACKUP_DIR/$artifact"
