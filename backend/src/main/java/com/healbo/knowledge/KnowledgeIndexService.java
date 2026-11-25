@@ -7,6 +7,7 @@ import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.model.output.Response;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
@@ -64,13 +65,15 @@ public class KnowledgeIndexService {
                     String chunkId = documentId + ":" + document.getVersion() + ":" + piece.index();
                     chunks.save(new KnowledgeChunk(documentId, piece.index(), piece.content(), chunkId));
 
-                    Map<String, String> metadata = Map.of(
-                        "chunkId", chunkId,
-                        "documentId", documentId.toString(),
-                        "version", Integer.toString(document.getVersion()),
-                        "approvalStatus", KnowledgeStatus.APPROVED.name(),
-                        "title", document.getTitle()
-                    );
+                    Map<String, String> metadata = new HashMap<>();
+                    metadata.put("chunkId", chunkId);
+                    metadata.put("documentId", documentId.toString());
+                    metadata.put("version", Integer.toString(document.getVersion()));
+                    metadata.put("approvalStatus", KnowledgeStatus.APPROVED.name());
+                    metadata.put("title", document.getTitle());
+                    if (document.getDepartmentId() != null) {
+                        metadata.put("departmentId", Long.toString(document.getDepartmentId()));
+                    }
                     Response<Embedding> response = model.embed(
                         TextSegment.from(piece.content(), Metadata.from(metadata)));
                     float[] vector = response.content().vector();

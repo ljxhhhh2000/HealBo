@@ -114,6 +114,18 @@ class KnowledgeIndexServiceTest {
     }
 
     @Test
+    void indexesDepartmentMetadataWhenDocumentBelongsToDepartment() {
+        ReflectionTestUtils.setField(document, "departmentId", 7L);
+
+        KnowledgeView view = service().approveAndIndex(1L);
+
+        assertThat(view.departmentId()).isEqualTo(7L);
+        ArgumentCaptor<Map<String, String>> metadata = ArgumentCaptor.captor();
+        verify(store).upsert(eq("1:1:0"), any(float[].class), metadata.capture());
+        assertThat(metadata.getValue()).containsEntry("departmentId", "7");
+    }
+
+    @Test
     void deletesStoredVectorsAndChunkRowsBeforeReindexing() {
         when(chunks.findByDocumentIdOrderByChunkIndexAsc(1L)).thenReturn(List.of(
             new KnowledgeChunk(1L, 0, "旧内容", "old-vector"),

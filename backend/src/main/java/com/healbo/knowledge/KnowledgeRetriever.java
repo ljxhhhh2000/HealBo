@@ -72,13 +72,16 @@ public class KnowledgeRetriever implements ContentRetriever {
             if (document == null || document.getStatus() != KnowledgeStatus.APPROVED) {
                 continue;
             }
-            segments.add(TextSegment.from(chunk.getContent(), Metadata.from(Map.of(
-                "chunkId", chunkId,
-                "documentId", Long.toString(chunk.getDocumentId()),
-                "version", Integer.toString(document.getVersion()),
-                "title", document.getTitle(),
-                "approvalStatus", KnowledgeStatus.APPROVED.name()
-            ))));
+            Map<String, String> metadata = new java.util.HashMap<>();
+            metadata.put("chunkId", chunkId);
+            metadata.put("documentId", Long.toString(chunk.getDocumentId()));
+            metadata.put("version", Integer.toString(document.getVersion()));
+            metadata.put("title", document.getTitle());
+            metadata.put("approvalStatus", KnowledgeStatus.APPROVED.name());
+            if (document.getDepartmentId() != null) {
+                metadata.put("departmentId", Long.toString(document.getDepartmentId()));
+            }
+            segments.add(TextSegment.from(chunk.getContent(), Metadata.from(metadata)));
         }
         return List.copyOf(segments);
     }

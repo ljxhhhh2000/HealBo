@@ -26,6 +26,9 @@ public class KnowledgeDocument {
     @Column(nullable = false, columnDefinition = "LONGTEXT")
     private String content;
 
+    @Column(name = "department_id")
+    private Long departmentId;
+
     @Column(nullable = false)
     private int version;
 
@@ -47,17 +50,25 @@ public class KnowledgeDocument {
     public KnowledgeDocument(
             String title, String sourceName, String content, String uploadedBy, int version
     ) {
+        this(title, sourceName, content, uploadedBy, version, null);
+    }
+
+    public KnowledgeDocument(
+            String title, String sourceName, String content, String uploadedBy, int version, Long departmentId
+    ) {
         this.title = title;
         this.sourceName = sourceName;
         this.content = content;
         this.uploadedBy = uploadedBy;
         this.version = version;
+        this.departmentId = departmentId;
         this.status = KnowledgeStatus.DRAFT;
         this.createdAt = Instant.now();
     }
 
     public Long getId() { return id; }
     public String getTitle() { return title; }
+    public Long getDepartmentId() { return departmentId; }
     public String getSourceName() { return sourceName; }
     public String getContent() { return content; }
     public int getVersion() { return version; }

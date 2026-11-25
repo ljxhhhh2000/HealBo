@@ -9,6 +9,7 @@ public record KnowledgeView(
         String content,
         int version,
         KnowledgeStatus status,
+        Long departmentId,
         String uploadedBy,
         Instant createdAt,
         Instant approvedAt
@@ -21,6 +22,7 @@ public record KnowledgeView(
             document.getContent(),
             document.getVersion(),
             document.getStatus(),
+            document.getDepartmentId(),
             document.getUploadedBy(),
             document.getCreatedAt(),
             document.getApprovedAt()

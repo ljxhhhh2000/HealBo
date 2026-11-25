@@ -51,6 +51,7 @@ class KnowledgeRetrieverTest {
     @Test
     void loadsApprovedChunkTextFromMysqlInMatchOrderWithCitationMetadata() {
         KnowledgeDocument first = approvedDocument(10L, "就诊时间", 3);
+        ReflectionTestUtils.setField(first, "departmentId", 7L);
         KnowledgeDocument second = approvedDocument(20L, "预约须知", 1);
         when(model.embed("几点下班")).thenReturn(Response.from(Embedding.from(VECTOR)));
         when(store.search(any(float[].class), eq(5), eq(7L))).thenReturn(List.of(
@@ -79,7 +80,8 @@ class KnowledgeRetrieverTest {
             "documentId", "10",
             "version", "3",
             "title", "就诊时间",
-            "approvalStatus", "APPROVED"
+            "approvalStatus", "APPROVED",
+            "departmentId", "7"
         ));
         assertThat(result).allSatisfy(segment ->
             assertThat(segment.metadata().toMap()).doesNotContainKeys("score", "confidence"));

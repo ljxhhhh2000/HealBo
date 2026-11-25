@@ -1,7 +1,10 @@
 package com.healbo.knowledge;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.healbo.hospital.Department;
+import com.healbo.hospital.DepartmentRepository;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.util.List;
@@ -35,6 +38,9 @@ class KnowledgePersistenceTest {
     KnowledgeChunkRepository chunks;
 
     @Autowired
+    DepartmentRepository departments;
+
+    @Autowired
     EntityManager entityManager;
 
     @Test
@@ -66,6 +72,23 @@ class KnowledgePersistenceTest {
                 assertThat(chunk.getMilvusId()).isEqualTo("milvus-1");
                 assertThat(chunk.getCreatedAt()).isNotNull();
             });
+    }
+
+    @Test
+    void persistsOptionalDepartmentAndEnforcesForeignKey() {
+        Department department = departments.save(new Department("内科", "内科说明"));
+        KnowledgeDocument document = documents.save(new KnowledgeDocument(
+            "挂号规则", "department.md", "周六可预约", "admin01", 1, department.getId()));
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(documents.findById(document.getId())).hasValueSatisfying(saved ->
+            assertThat(saved.getDepartmentId()).isEqualTo(department.getId()));
+        assertThatThrownBy(() -> {
+            documents.save(new KnowledgeDocument(
+                "无效科室", "invalid.md", "内容", "admin01", 1, 999999L));
+            entityManager.flush();
+        }).isInstanceOf(Exception.class);
     }
 
     @Test

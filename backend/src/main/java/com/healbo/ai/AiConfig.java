@@ -1,12 +1,9 @@
 package com.healbo.ai;
 
 import com.healbo.knowledge.MilvusKnowledgeStore;
-import dev.langchain4j.memory.chat.ChatMemoryProvider;
-import dev.langchain4j.memory.chat.MessageWindowChatMemory;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.model.openai.OpenAiChatModel;
 import dev.langchain4j.model.openai.OpenAiEmbeddingModel;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -31,15 +28,6 @@ public class AiConfig {
             .baseUrl(properties.baseUrl())
             .apiKey(properties.apiKey())
             .modelName(properties.embeddingModel())
-            .build();
-    }
-
-    @Bean
-    @ConditionalOnMissingBean(ChatMemoryProvider.class)
-    ChatMemoryProvider chatMemoryProvider() {
-        return memoryId -> MessageWindowChatMemory.builder()
-            .id(memoryId)
-            .maxMessages(20)
             .build();
     }
 

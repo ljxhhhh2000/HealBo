@@ -2,6 +2,7 @@ package com.healbo.knowledge;
 
 import com.healbo.common.ApiError;
 import com.healbo.common.ApiErrorWriter;
+import com.healbo.hospital.DepartmentRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -30,15 +31,18 @@ public class KnowledgeAdminController {
     private static final int INITIAL_VERSION = 1;
 
     private final KnowledgeDocumentRepository documents;
+    private final DepartmentRepository departments;
     private final KnowledgeIndexService indexService;
     private final ApiErrorWriter errorWriter;
 
     public KnowledgeAdminController(
         KnowledgeDocumentRepository documents,
+        DepartmentRepository departments,
         KnowledgeIndexService indexService,
         ApiErrorWriter errorWriter
     ) {
         this.documents = documents;
+        this.departments = departments;
         this.indexService = indexService;
         this.errorWriter = errorWriter;
     }
@@ -48,7 +52,8 @@ public class KnowledgeAdminController {
         @RequestParam("title") String title,
         @RequestParam("file") MultipartFile file,
         Authentication authentication,
-        HttpServletRequest request
+        HttpServletRequest request,
+        @RequestParam(value = "departmentId", required = false) Long departmentId
     ) throws IOException {
         String normalizedTitle = title == null ? "" : title.strip();
         if (normalizedTitle.isEmpty()) {
@@ -77,13 +82,16 @@ public class KnowledgeAdminController {
         if (content.indexOf('\0') >= 0) {
             throw badRequest("File must contain text only");
         }
+        if (departmentId != null && departments.findByIdAndActiveTrue(departmentId).isEmpty()) {
+            throw badRequest("Department does not exist or is inactive");
+        }
 
         try {
             int nextVersion = documents.findFirstBySourceNameOrderByVersionDesc(sourceName)
                 .map(existing -> Math.addExact(existing.getVersion(), 1))
                 .orElse(INITIAL_VERSION);
             KnowledgeDocument document = new KnowledgeDocument(
-                normalizedTitle, sourceName, content, authentication.getName(), nextVersion);
+                normalizedTitle, sourceName, content, authentication.getName(), nextVersion, departmentId);
             return ResponseEntity.status(HttpStatus.CREATED)
                 .body(KnowledgeView.from(documents.save(document)));
         } catch (DataIntegrityViolationException exception) {

@@ -15,12 +15,21 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.healbo.knowledge.KnowledgeRetriever;
+import dev.langchain4j.data.message.AiMessage;
+import dev.langchain4j.data.message.ChatMessage;
+import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.data.document.Metadata;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.memory.chat.ChatMemoryProvider;
+import dev.langchain4j.memory.chat.MessageWindowChatMemory;
+import dev.langchain4j.model.chat.ChatModel;
+import dev.langchain4j.model.chat.request.ChatRequest;
+import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.rag.content.retriever.ContentRetriever;
 import dev.langchain4j.rag.query.Query;
 import dev.langchain4j.service.tool.ToolProvider;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -39,14 +48,14 @@ class GroundedAnswerServiceTest {
     private final MedicalAssistant assistant = mock(MedicalAssistant.class);
     private final ToolProvider tools = mock(ToolProvider.class);
     private final GroundedAnswerService service = new GroundedAnswerService(
-        retriever, factory, memoryProvider
+        retriever, factory
     );
 
     @Test
     void refusesToAnswerWithoutApprovedSources() {
         when(retriever.retrieve("医院几点下班", null)).thenReturn(List.of());
 
-        GroundedAnswer answer = service.answer("医院几点下班", null, "c1", null);
+        GroundedAnswer answer = service.answer("医院几点下班", null, "c1", null, memoryProvider);
 
         assertThat(answer.answer()).contains("没有找到可靠资料");
         assertThat(answer.sources()).isEmpty();
@@ -64,12 +73,12 @@ class GroundedAnswerServiceTest {
         when(factory.medicalAssistant(any(), eq(tools), eq(memoryProvider))).thenReturn(assistant);
         when(assistant.answer("几点下班", "c1")).thenReturn("门诊开放至下午五点。[1][2]");
 
-        GroundedAnswer answer = service.answer("几点下班", 7L, "c1", tools);
+        GroundedAnswer answer = service.answer("几点下班", 7L, "c1", tools, memoryProvider);
 
         assertThat(answer.answer()).isEqualTo("门诊开放至下午五点。[1][2]");
         assertThat(answer.sources()).containsExactly(
-            new GroundedAnswer.AnswerSource("门诊时间", 2, "10:2:0"),
-            new GroundedAnswer.AnswerSource("预约须知", 1, "20:1:0")
+            new AnswerSource("门诊时间", 2, "10:2:0"),
+            new AnswerSource("预约须知", 1, "20:1:0")
         );
         assertThat(UUID.fromString(answer.traceId())).isNotNull();
         verify(assistant).answer("几点下班", "c1");
@@ -98,7 +107,7 @@ class GroundedAnswerServiceTest {
             when(factory.medicalAssistant(any(), any(), any())).thenReturn(assistant);
             when(assistant.answer("我的手机是 " + PHONE, "c1")).thenReturn(SENSITIVE_ANSWER);
 
-            GroundedAnswer answer = service.answer("我的手机是 " + PHONE, null, "c1", null);
+            GroundedAnswer answer = service.answer("我的手机是 " + PHONE, null, "c1", null, memoryProvider);
 
             assertThat(answer.traceId()).isEqualTo("known-trace");
             String log = appender.list.stream().map(ILoggingEvent::getFormattedMessage)
@@ -131,7 +140,7 @@ class GroundedAnswerServiceTest {
             when(assistant.answer(question, "c1"))
                 .thenThrow(new IllegalStateException("provider failed for " + PHONE));
 
-            assertThatThrownBy(() -> service.answer(question, null, "c1", null))
+            assertThatThrownBy(() -> service.answer(question, null, "c1", null, memoryProvider))
                 .isInstanceOf(IllegalStateException.class);
 
             String log = appender.list.stream().map(ILoggingEvent::getFormattedMessage)
@@ -142,6 +151,36 @@ class GroundedAnswerServiceTest {
             logger.detachAppender(appender);
             logger.setLevel(originalLevel);
             appender.stop();
+        }
+    }
+
+    @Test
+    void answerCallProviderRetainsHistoryForSameMemoryIdAcrossServiceCalls() {
+        RecordingChatModel model = new RecordingChatModel();
+        GroundedAnswerService realService = new GroundedAnswerService(retriever, new AiServicesFactory(model));
+        Map<Object, MessageWindowChatMemory> memories = new HashMap<>();
+        ChatMemoryProvider provider = memoryId -> memories.computeIfAbsent(memoryId,
+            id -> MessageWindowChatMemory.builder().id(id).maxMessages(20).build());
+        when(retriever.retrieve("第一问", 7L)).thenReturn(List.of(segment("资料", 1, "1:1:0", "有效资料")));
+        when(retriever.retrieve("第二问", 7L)).thenReturn(List.of(segment("资料", 1, "1:1:0", "有效资料")));
+
+        realService.answer("第一问", 7L, "same-conversation", null, provider);
+        realService.answer("第二问", 7L, "same-conversation", null, provider);
+
+        assertThat(memories).hasSize(1);
+        assertThat(model.requests.get(1).messages()).anyMatch(message ->
+            message instanceof UserMessage user && user.singleText().contains("第一问"));
+        assertThat(model.requests.get(1).messages()).anyMatch(message ->
+            message instanceof AiMessage ai && ai.text().equals("依据资料回答"));
+    }
+
+    private static final class RecordingChatModel implements ChatModel {
+        private final List<ChatRequest> requests = new ArrayList<>();
+
+        @Override
+        public ChatResponse chat(ChatRequest request) {
+            requests.add(request);
+            return ChatResponse.builder().aiMessage(AiMessage.from("依据资料回答")).build();
         }
     }
 

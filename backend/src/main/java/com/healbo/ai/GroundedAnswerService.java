@@ -21,23 +21,21 @@ public class GroundedAnswerService {
 
     private final KnowledgeRetriever retriever;
     private final AiServicesFactory factory;
-    private final ChatMemoryProvider chatMemoryProvider;
 
     public GroundedAnswerService(
             KnowledgeRetriever retriever,
-            AiServicesFactory factory,
-            ChatMemoryProvider chatMemoryProvider
+            AiServicesFactory factory
     ) {
         this.retriever = retriever;
         this.factory = factory;
-        this.chatMemoryProvider = chatMemoryProvider;
     }
 
     public GroundedAnswer answer(
             String question,
             Long departmentId,
             Object memoryId,
-            ToolProvider toolProvider
+            ToolProvider toolProvider,
+            ChatMemoryProvider chatMemoryProvider
     ) {
         String traceId = currentTraceId();
         List<TextSegment> retrieved = retriever.retrieve(question, departmentId);
@@ -59,8 +57,8 @@ public class GroundedAnswerService {
         }
     }
 
-    private static List<GroundedAnswer.AnswerSource> sources(List<TextSegment> retrieved) {
-        return retrieved.stream().map(segment -> new GroundedAnswer.AnswerSource(
+    private static List<AnswerSource> sources(List<TextSegment> retrieved) {
+        return retrieved.stream().map(segment -> new AnswerSource(
             segment.metadata().getString("title"),
             Integer.parseInt(segment.metadata().getString("version")),
             segment.metadata().getString("chunkId")

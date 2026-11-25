@@ -13,6 +13,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.healbo.common.ApiErrorWriter;
 import com.healbo.config.SecurityConfig;
+import com.healbo.hospital.Department;
+import com.healbo.hospital.DepartmentRepository;
 import com.healbo.identity.CustomUserDetailsService;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -44,6 +46,9 @@ class KnowledgeAdminControllerTest {
 
     @MockitoBean
     private KnowledgeDocumentRepository documents;
+
+    @MockitoBean
+    private DepartmentRepository departments;
 
     @MockitoBean
     private CustomUserDetailsService userDetailsService;
@@ -133,6 +138,57 @@ class KnowledgeAdminControllerTest {
         assertThat(saved.getValue().getVersion()).isEqualTo(2);
         assertThat(saved.getValue().getStatus()).isEqualTo(KnowledgeStatus.DRAFT);
         verifyNoInteractions(indexService);
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void uploadPersistsActiveDepartmentWhenProvided() throws Exception {
+        when(departments.findByIdAndActiveTrue(7L)).thenReturn(Optional.of(new Department("内科", "内科说明")));
+        when(documents.save(any(KnowledgeDocument.class))).thenAnswer(invocation -> {
+            KnowledgeDocument document = invocation.getArgument(0);
+            ReflectionTestUtils.setField(document, "id", 9L);
+            return document;
+        });
+        MockMultipartFile file = new MockMultipartFile(
+            "file", "department.md", "text/markdown", "内科资料".getBytes(StandardCharsets.UTF_8));
+
+        mvc.perform(multipart("/api/admin/knowledge").file(file)
+                .param("title", "内科资料").param("departmentId", "7").with(csrf()))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.departmentId").value(7));
+
+        ArgumentCaptor<KnowledgeDocument> saved = ArgumentCaptor.forClass(KnowledgeDocument.class);
+        verify(documents).save(saved.capture());
+        assertThat(saved.getValue().getDepartmentId()).isEqualTo(7L);
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void uploadRejectsMissingOrInactiveDepartmentBeforeSaving() throws Exception {
+        MockMultipartFile file = new MockMultipartFile(
+            "file", "department.md", "text/markdown", "内科资料".getBytes(StandardCharsets.UTF_8));
+
+        mvc.perform(multipart("/api/admin/knowledge").file(file)
+                .param("title", "内科资料").param("departmentId", "999").with(csrf()))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
+
+        verifyNoInteractions(documents, indexService);
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void uploadRejectsInactiveDepartmentBeforeSaving() throws Exception {
+        when(departments.findByIdAndActiveTrue(7L)).thenReturn(Optional.empty());
+        MockMultipartFile file = new MockMultipartFile(
+            "file", "department.md", "text/markdown", "内科资料".getBytes(StandardCharsets.UTF_8));
+
+        mvc.perform(multipart("/api/admin/knowledge").file(file)
+                .param("title", "内科资料").param("departmentId", "7").with(csrf()))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
+
+        verifyNoInteractions(documents, indexService);
     }
 
     @Test
