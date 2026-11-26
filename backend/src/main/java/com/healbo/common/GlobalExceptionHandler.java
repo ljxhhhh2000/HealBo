@@ -7,11 +7,14 @@ import java.util.Map;
 import java.util.NoSuchElementException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.transaction.TransactionException;
 import org.springframework.validation.BindException;
 import org.springframework.validation.BindingResult;
 import org.springframework.web.HttpMediaTypeNotAcceptableException;
@@ -213,6 +216,25 @@ public class GlobalExceptionHandler {
     ) {
         return errorWriter.response(
             request, HttpStatus.FORBIDDEN, "FORBIDDEN", "Access denied", null);
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ApiError> handleDataIntegrityViolation(
+            DataIntegrityViolationException exception,
+            HttpServletRequest request
+    ) {
+        return errorWriter.response(
+            request, HttpStatus.CONFLICT, "CONFLICT", "Request conflicts with existing data", null);
+    }
+
+    @ExceptionHandler({DataAccessException.class, TransactionException.class})
+    public ResponseEntity<ApiError> handleDataAccess(
+            Exception exception,
+            HttpServletRequest request
+    ) {
+        return errorWriter.response(
+            request, HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE",
+            "Service temporarily unavailable", null);
     }
 
     @ExceptionHandler(Exception.class)

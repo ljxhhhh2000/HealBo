@@ -1,11 +1,13 @@
 package com.healbo.booking;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -21,10 +23,15 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.CannotCreateTransactionException;
 
 @WebMvcTest(AppointmentController.class)
 @Import({SecurityConfig.class, ApiErrorWriter.class})
@@ -144,6 +151,63 @@ class AppointmentControllerTest {
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.code").value("EMERGENCY_CARE_REQUIRED"))
             .andExpect(jsonPath("$.message").value("请先线下急诊就医"));
+    }
+
+    @Test
+    void jdbcConnectionFailureReturnsStableServiceUnavailableContract() throws Exception {
+        assertBookingFailure(
+            new CannotGetJdbcConnectionException("jdbc host=jdbc-secret"),
+            503, "SERVICE_UNAVAILABLE", "Service temporarily unavailable");
+    }
+
+    @Test
+    void transactionAcquisitionFailureReturnsStableServiceUnavailableContract() throws Exception {
+        assertBookingFailure(
+            new CannotCreateTransactionException("connection pool=database-secret"),
+            503, "SERVICE_UNAVAILABLE", "Service temporarily unavailable");
+    }
+
+    @Test
+    void dataAccessFailureReturnsStableServiceUnavailableContract() throws Exception {
+        assertBookingFailure(
+            new DataAccessException("repository sql=select-secret") { },
+            503, "SERVICE_UNAVAILABLE", "Service temporarily unavailable");
+    }
+
+    @Test
+    void integrityViolationReturnsStableConflictContract() throws Exception {
+        assertBookingFailure(
+            new DataIntegrityViolationException("uk_appointment_active_booking"),
+            409, "CONFLICT", "Request conflicts with existing data");
+    }
+
+    private void assertBookingFailure(
+            RuntimeException failure,
+            int expectedStatus,
+            String expectedCode,
+            String expectedMessage
+    ) throws Exception {
+        when(appointments.create("patient-current", "signed-token", "key-1", "trace-1"))
+            .thenThrow(failure);
+
+        MvcResult result = mvc.perform(post("/api/me/appointments")
+                .header("Idempotency-Key", "key-1")
+                .header(ApiErrorWriter.TRACE_HEADER, "trace-1")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"previewToken\":\"signed-token\"}")
+                .with(user(currentPatient()))
+                .with(csrf()))
+            .andExpect(status().is(expectedStatus))
+            .andExpect(header().string(ApiErrorWriter.TRACE_HEADER, "trace-1"))
+            .andExpect(jsonPath("$.code").value(expectedCode))
+            .andExpect(jsonPath("$.message").value(expectedMessage))
+            .andExpect(jsonPath("$.traceId").value("trace-1"))
+            .andExpect(jsonPath("$.timestamp").exists())
+            .andExpect(jsonPath("$.fieldErrors").doesNotExist())
+            .andReturn();
+
+        assertThat(result.getResponse().getContentAsString())
+            .doesNotContain(failure.getMessage());
     }
 
     private static CurrentUser currentPatient() {
