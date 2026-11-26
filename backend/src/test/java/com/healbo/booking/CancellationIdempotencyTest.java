@@ -156,7 +156,7 @@ class CancellationIdempotencyTest {
             .isInstanceOf(ResponseStatusException.class)
             .hasMessageContaining("开始时间")
             .satisfies(error -> assertThat(((ResponseStatusException) error).getStatusCode())
-                .isEqualTo(HttpStatus.CONFLICT));
+                .isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY));
         assertThat(appointment.getStatus()).isEqualTo(AppointmentStatus.CONFIRMED);
         assertThat(schedule.getBookedCount()).isEqualTo(1);
         verify(appointments, never()).saveAndFlush(any());

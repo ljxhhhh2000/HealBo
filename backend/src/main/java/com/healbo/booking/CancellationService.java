@@ -78,7 +78,7 @@ public class CancellationService {
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "排班不存在"));
         LocalDateTime startsAt = LocalDateTime.of(schedule.getWorkDate(), schedule.getStartTime());
         if (!LocalDateTime.now(clock).isBefore(startsAt)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "已到预约开始时间，不能取消");
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "已到预约开始时间，不能取消");
         }
 
         appointment.cancel(Instant.now(clock));
