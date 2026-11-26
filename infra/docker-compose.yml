@@ -80,6 +80,18 @@ services:
       timeout: 5s
       retries: 30
 
+  healbo-mock-model:
+    build:
+      context: ..
+      dockerfile: infra/mock-model/Dockerfile
+    expose:
+      - "3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
   healbo-api:
     build:
       context: ..
@@ -89,10 +101,10 @@ services:
       MYSQL_HOST: healbo-mysql
       MONGO_URI: mongodb://healbo-mongo:27017/healbo
       MILVUS_HOST: healbo-milvus
-      AI_BASE_URL: ${AI_BASE_URL:-http://localhost:9999/v1}
+      AI_BASE_URL: ${AI_BASE_URL:-http://healbo-mock-model:3000/v1}
       AI_API_KEY: ${AI_API_KEY:-local-test-key}
-      AI_CHAT_MODEL: ${AI_CHAT_MODEL:-test-chat}
-      AI_EMBEDDING_MODEL: ${AI_EMBEDDING_MODEL:-test-embedding}
+      AI_CHAT_MODEL: ${AI_CHAT_MODEL:-mock-chat}
+      AI_EMBEDDING_MODEL: ${AI_EMBEDDING_MODEL:-mock-embedding}
       AI_EMBEDDING_DIMENSION: ${AI_EMBEDDING_DIMENSION:-1536}
     depends_on:
       healbo-mysql:
@@ -100,6 +112,8 @@ services:
       healbo-mongo:
         condition: service_healthy
       healbo-milvus:
+        condition: service_healthy
+      healbo-mock-model:
         condition: service_healthy
     ports:
       - "8080:8080"

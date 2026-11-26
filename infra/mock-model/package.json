@@ -1,0 +1,12 @@
+{
+  "name": "healbo-mock-model",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test",
+    "start": "node server.mjs"
+  }
+}
