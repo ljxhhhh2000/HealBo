@@ -1,15 +1,20 @@
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const xsrf = (globalThis.document?.cookie ?? '')
-    .split('; ')
-    .find((item) => item.startsWith('XSRF-TOKEN='))
-    ?.split('=')[1]
+  const method = (init?.method ?? 'GET').toUpperCase()
+  let xsrf: string | undefined
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+    const csrf = await api<{ token?: unknown }>('/auth/csrf')
+    if (typeof csrf?.token !== 'string' || !csrf.token.trim()) {
+      throw new Error('CSRF token missing from server response')
+    }
+    xsrf = csrf.token
+  }
 
   const response = await fetch(`/api${path}`, {
     credentials: 'same-origin',
     ...init,
     headers: {
       ...(init?.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
-      ...(xsrf ? { 'X-XSRF-TOKEN': decodeURIComponent(xsrf) } : {}),
+      ...(xsrf ? { 'X-XSRF-TOKEN': xsrf } : {}),
       ...init?.headers
     }
   })

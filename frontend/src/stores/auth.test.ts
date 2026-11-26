@@ -15,6 +15,10 @@ describe('auth store', () => {
 
   it('stores the current user after login', async () => {
     vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify({ token: 'server-issued-token' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' }
+      }))
       .mockResolvedValueOnce(new Response(null, { status: 200 }))
       .mockResolvedValueOnce(
         new Response(JSON.stringify({ id: 'u1', username: 'patient01', roles: ['PATIENT'] }), {
@@ -29,7 +33,12 @@ describe('auth store', () => {
   })
 
   it('clears the current user after logout', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 204 }))
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify({ token: 'server-issued-token' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' }
+      }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
     const auth = useAuthStore()
     auth.user = { id: 'u1', username: 'patient01', roles: ['PATIENT'] }
     auth.authenticated = true

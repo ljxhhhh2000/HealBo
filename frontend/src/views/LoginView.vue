@@ -2,7 +2,6 @@
 import { reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, type FormRules } from 'element-plus'
-import { api } from '../api/http'
 import { useAuthStore } from '../stores/auth'
 
 const auth = useAuthStore()
@@ -24,7 +23,6 @@ async function handleSubmit() {
 
   loading.value = true
   try {
-    await api('/auth/csrf')
     await auth.login(loginForm.username, loginForm.password)
     const requestedRedirect = route.query.redirect
     const redirect = typeof requestedRedirect === 'string'

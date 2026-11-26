@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
-# Foundation and AI smoke checks. Setup creates synthetic conversation/triage
-# records and a uniquely named Markdown knowledge fixture. The fixture is
-# archived on exit; all other operations are reads or expected denial checks.
+# Foundation, AI, and booking smoke checks. Setup creates only synthetic data:
+# conversation/triage records, a uniquely named Markdown knowledge fixture, a
+# future schedule, an appointment, and a temporary second patient. Knowledge is
+# archived, appointments are cancelled, and the temporary patient is disabled
+# on exit. The API has no schedule deletion endpoint, so the future synthetic
+# schedule remains available after its capacity is released.
 set -euo pipefail
 
 MAX_ATTEMPTS="${SMOKE_MAX_ATTEMPTS:-30}"
@@ -15,13 +18,43 @@ KNOWLEDGE_ID=""
 FIXTURE_SOURCE_PREFIX=""
 LAST_CSRF_TOKEN=""
 ADMIN_CSRF_TOKEN=""
+SYNTHETIC_APPOINTMENT_ID=""
+SYNTHETIC_APPOINTMENT_CANCELLED=0
+SYNTHETIC_PATIENT_ID=""
+SYNTHETIC_PATIENT_DISABLED=0
 CURL=(curl --silent --show-error --connect-timeout 2 --max-time 10)
+
+cleanup_synthetic_booking() {
+  local status="$1"
+  if [[ "$SYNTHETIC_APPOINTMENT_CANCELLED" == 0 && -n "$SYNTHETIC_APPOINTMENT_ID" \
+    && -f "${PATIENT_COOKIES:-}" ]]; then
+    if request 'Synthetic appointment cleanup cancellation' 200 POST \
+      "$BASE_URL/api/me/appointments/$SYNTHETIC_APPOINTMENT_ID/cancel" \
+      "$PATIENT_COOKIES" '' "$PATIENT_CSRF_TOKEN" "healbo-smoke-cleanup-$$"; then
+      require_contains 'Synthetic appointment cleanup cancellation' '"status":"CANCELLED"' || status=1
+    else
+      status=1
+    fi
+  fi
+  if [[ "$SYNTHETIC_PATIENT_DISABLED" == 0 && -n "$SYNTHETIC_PATIENT_ID" \
+    && -f "${ADMIN_COOKIES:-}" ]]; then
+    if request 'Synthetic patient cleanup disable' 200 POST \
+      "$BASE_URL/api/admin/accounts/$SYNTHETIC_PATIENT_ID/disable" \
+      "$ADMIN_COOKIES" '' "$ADMIN_CSRF_TOKEN"; then
+      require_contains 'Synthetic patient cleanup disable' '"enabled":false' || status=1
+    else
+      status=1
+    fi
+  fi
+  return "$status"
+}
 
 cleanup() {
   local status=$?
   local remaining matched_id found=0
   local object_pattern
   trap - EXIT
+  cleanup_synthetic_booking "$status" || status=1
   if [[ -n "$FIXTURE_SOURCE_PREFIX" && -f "${ADMIN_COOKIES:-}" ]]; then
     if [[ -n "$KNOWLEDGE_ID" ]]; then
       archive_synthetic_knowledge "$KNOWLEDGE_ID" || status=1
@@ -95,6 +128,7 @@ request() {
   local cookie_jar="$5"
   local data="${6:-}"
   local csrf_token="${7:-}"
+  local idempotency_key="${8:-}"
   local status
   local -a args=(--request "$method" --header 'Accept: application/json'
     --output "$RESPONSE_FILE" --write-out '%{http_code}')
@@ -104,6 +138,9 @@ request() {
   fi
   if [[ -n "$csrf_token" ]]; then
     args+=(--header "X-XSRF-TOKEN: $csrf_token")
+  fi
+  if [[ -n "$idempotency_key" ]]; then
+    args+=(--header "Idempotency-Key: $idempotency_key")
   fi
   if [[ -n "$data" ]]; then
     if [[ "$data" == @* ]]; then
@@ -189,6 +226,37 @@ json_number_field() {
   return 1
 }
 
+json_array_field_by_match() {
+  local match_field="$1"
+  local match_value="$2"
+  local result_field="$3"
+  node -e '
+    const fs = require("node:fs");
+    const [file, field, value, resultField] = process.argv.slice(1);
+    const rows = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (!Array.isArray(rows)) throw new Error("Expected a JSON array");
+    const row = rows.find((item) => String(item[field]) === value);
+    if (!row || row[resultField] === undefined) {
+      throw new Error(`No ${resultField} for ${field}=${value}`);
+    }
+    process.stdout.write(String(row[resultField]));
+  ' "$RESPONSE_FILE" "$match_field" "$match_value" "$result_field"
+}
+
+require_schedule_booked_count() {
+  local name="$1"
+  local schedule_id="$2"
+  local expected="$3"
+  local actual
+  actual="$(json_array_field_by_match id "$schedule_id" bookedCount)"
+  if [[ "$actual" != "$expected" ]]; then
+    printf '%s -> FAIL (expected bookedCount=%s, got %s)\n' \
+      "$name" "$expected" "$actual" >&2
+    return 1
+  fi
+  printf '%s -> PASS (bookedCount=%s)\n' "$name" "$actual"
+}
+
 mock_stats() {
   RESPONSE_BODY="$(docker compose -f "$SCRIPT_DIR/docker-compose.yml" exec -T healbo-mock-model \
     node -e "fetch('http://127.0.0.1:3000/__stats').then(async r=>{if(!r.ok)process.exit(1);process.stdout.write(await r.text())}).catch(()=>process.exit(1))")"
@@ -270,13 +338,16 @@ PATIENT_CSRF_TOKEN="$LAST_CSRF_TOKEN"
 request 'Patient /me' 200 GET "$BASE_URL/api/me" "$PATIENT_COOKIES"
 require_contains 'Patient /me' '"username":"patient01"'
 require_contains 'Patient /me' '"PATIENT"'
+PATIENT_ID="$(json_string_field id)"
 
 request 'Patient department list' 200 GET "$BASE_URL/api/departments" "$PATIENT_COOKIES"
 require_contains 'Patient department list' '内科'
 require_contains 'Patient department list' '外科'
+BOOKING_DEPARTMENT_ID="$(json_array_field_by_match name '风湿免疫科' id)"
 
 request 'Patient doctor list' 200 GET "$BASE_URL/api/doctors" "$PATIENT_COOKIES"
 require_contains 'Patient doctor list' '内科测试医生'
+BOOKING_DOCTOR_ID="$(json_array_field_by_match departmentId "$BOOKING_DEPARTMENT_ID" id)"
 
 request 'Patient create conversation' 201 POST "$BASE_URL/api/chat/sessions" \
   "$PATIENT_COOKIES" '{"title":"synthetic smoke conversation"}' "$PATIENT_CSRF_TOKEN"
@@ -328,6 +399,113 @@ if [[ "$RESPONSE_BODY" == *13800138000* || "$RESPONSE_BODY" == *1101011990010100
   exit 1
 fi
 
+# Booking smoke uses a uniquely timed future schedule on seeded synthetic data.
+BOOKING_WORK_DATE="$(date -u -d "+$((30 + $$ % 300)) days" +%F)"
+BOOKING_START_MINUTE="$(( ($$ + $(date +%s)) % 60 ))"
+printf -v BOOKING_START_TIME '09:%02d' "$BOOKING_START_MINUTE"
+printf -v BOOKING_END_TIME '10:%02d' "$BOOKING_START_MINUTE"
+printf '{"doctorId":%s,"workDate":"%s","startTime":"%s","endTime":"%s","capacity":2}' \
+  "$BOOKING_DOCTOR_ID" "$BOOKING_WORK_DATE" "$BOOKING_START_TIME" "$BOOKING_END_TIME" \
+  > "$TMP_DIR/booking-schedule.json"
+request 'Admin synthetic booking schedule create' 201 POST \
+  "$BASE_URL/api/admin/schedules" "$ADMIN_COOKIES" "@$TMP_DIR/booking-schedule.json" \
+  "$ADMIN_CSRF_TOKEN"
+BOOKING_SCHEDULE_ID="$(json_number_field id)"
+require_contains 'Admin synthetic booking schedule create' '"status":"OPEN"'
+
+request 'Patient bookable schedule includes synthetic fixture' 200 GET \
+  "$BASE_URL/api/schedules/by-department?departmentId=$BOOKING_DEPARTMENT_ID&date=$BOOKING_WORK_DATE" \
+  "$PATIENT_COOKIES"
+require_contains 'Patient bookable schedule includes synthetic fixture' "\"id\":$BOOKING_SCHEDULE_ID"
+require_schedule_booked_count 'Synthetic schedule starts empty' "$BOOKING_SCHEDULE_ID" 0
+
+request 'Patient appointment preview' 200 POST \
+  "$BASE_URL/api/appointments/preview?scheduleId=$BOOKING_SCHEDULE_ID" \
+  "$PATIENT_COOKIES" '' "$PATIENT_CSRF_TOKEN"
+require_contains 'Patient appointment preview' "\"scheduleId\":$BOOKING_SCHEDULE_ID"
+require_contains 'Patient appointment preview' "\"patientId\":\"$PATIENT_ID\""
+PREVIEW_TOKEN="$(json_string_field previewToken)"
+
+request 'Patient schedule after preview remains unreserved' 200 GET \
+  "$BASE_URL/api/schedules/by-department?departmentId=$BOOKING_DEPARTMENT_ID&date=$BOOKING_WORK_DATE" \
+  "$PATIENT_COOKIES"
+require_schedule_booked_count 'Preview does not reserve capacity' "$BOOKING_SCHEDULE_ID" 0
+
+printf '{"previewToken":"%s"}' "$PREVIEW_TOKEN" > "$TMP_DIR/booking-create.json"
+BOOKING_CREATE_KEY="healbo-smoke-create-$$-$(date +%s)"
+request 'Patient confirmed appointment create' 200 POST \
+  "$BASE_URL/api/me/appointments" "$PATIENT_COOKIES" "@$TMP_DIR/booking-create.json" \
+  "$PATIENT_CSRF_TOKEN" "$BOOKING_CREATE_KEY"
+require_contains 'Patient confirmed appointment create' '"status":"CONFIRMED"'
+SYNTHETIC_APPOINTMENT_ID="$(json_number_field id)"
+APPOINTMENT_NUMBER="$(json_string_field appointmentNo)"
+if [[ ! "$APPOINTMENT_NUMBER" =~ ^HB[0-9]{8} ]]; then
+  printf 'Patient confirmed appointment create -> FAIL (invalid appointment number %s)\n' \
+    "$APPOINTMENT_NUMBER" >&2
+  exit 1
+fi
+
+request 'Patient duplicate idempotent appointment create' 200 POST \
+  "$BASE_URL/api/me/appointments" "$PATIENT_COOKIES" "@$TMP_DIR/booking-create.json" \
+  "$PATIENT_CSRF_TOKEN" "$BOOKING_CREATE_KEY"
+require_contains 'Patient duplicate idempotent appointment create' '"status":"CONFIRMED"'
+DUPLICATE_APPOINTMENT_ID="$(json_number_field id)"
+DUPLICATE_APPOINTMENT_NUMBER="$(json_string_field appointmentNo)"
+if [[ "$DUPLICATE_APPOINTMENT_ID" != "$SYNTHETIC_APPOINTMENT_ID" \
+  || "$DUPLICATE_APPOINTMENT_NUMBER" != "$APPOINTMENT_NUMBER" ]]; then
+  printf 'Patient duplicate idempotent appointment create -> FAIL (appointment identity changed)\n' >&2
+  exit 1
+fi
+printf 'Patient duplicate idempotent appointment create -> PASS (same %s)\n' "$APPOINTMENT_NUMBER"
+
+request 'Patient schedule after creation counts one booking' 200 GET \
+  "$BASE_URL/api/schedules/by-department?departmentId=$BOOKING_DEPARTMENT_ID&date=$BOOKING_WORK_DATE" \
+  "$PATIENT_COOKIES"
+require_schedule_booked_count 'Creation reserves exactly one slot' "$BOOKING_SCHEDULE_ID" 1
+
+OTHER_PATIENT_USERNAME="smoke-patient-b-$$"
+OTHER_PATIENT_PASSWORD='Smoke@12345'
+printf '{"username":"%s","password":"%s","role":"PATIENT"}' \
+  "$OTHER_PATIENT_USERNAME" "$OTHER_PATIENT_PASSWORD" > "$TMP_DIR/booking-patient-b.json"
+request 'Admin synthetic patient B create' 201 POST \
+  "$BASE_URL/api/admin/accounts" "$ADMIN_COOKIES" "@$TMP_DIR/booking-patient-b.json" \
+  "$ADMIN_CSRF_TOKEN"
+SYNTHETIC_PATIENT_ID="$(json_string_field id)"
+require_contains 'Admin synthetic patient B create' '"enabled":true'
+
+OTHER_PATIENT_COOKIES="$TMP_DIR/patient-b.cookies"
+login 'Patient B' "$OTHER_PATIENT_USERNAME" "$OTHER_PATIENT_PASSWORD" "$OTHER_PATIENT_COOKIES"
+OTHER_PATIENT_CSRF_TOKEN="$LAST_CSRF_TOKEN"
+
+request 'Patient B denied patient A appointment detail' 404 GET \
+  "$BASE_URL/api/me/appointments/$SYNTHETIC_APPOINTMENT_ID" "$OTHER_PATIENT_COOKIES"
+request 'Patient B denied patient A appointment cancellation' 404 POST \
+  "$BASE_URL/api/me/appointments/$SYNTHETIC_APPOINTMENT_ID/cancel" \
+  "$OTHER_PATIENT_COOKIES" '' "$OTHER_PATIENT_CSRF_TOKEN" "healbo-smoke-denied-$$"
+
+request 'Patient A appointment remains confirmed after denied access' 200 GET \
+  "$BASE_URL/api/me/appointments/$SYNTHETIC_APPOINTMENT_ID" "$PATIENT_COOKIES"
+require_contains 'Patient A appointment remains confirmed after denied access' '"status":"CONFIRMED"'
+
+BOOKING_CANCEL_KEY="healbo-smoke-cancel-$$-$(date +%s)"
+request 'Patient appointment cancellation' 200 POST \
+  "$BASE_URL/api/me/appointments/$SYNTHETIC_APPOINTMENT_ID/cancel" \
+  "$PATIENT_COOKIES" '' "$PATIENT_CSRF_TOKEN" "$BOOKING_CANCEL_KEY"
+require_contains 'Patient appointment cancellation' '"status":"CANCELLED"'
+require_contains 'Patient appointment cancellation' '"cancelledAt":"'
+SYNTHETIC_APPOINTMENT_CANCELLED=1
+
+request 'Patient schedule after cancellation releases capacity' 200 GET \
+  "$BASE_URL/api/schedules/by-department?departmentId=$BOOKING_DEPARTMENT_ID&date=$BOOKING_WORK_DATE" \
+  "$PATIENT_COOKIES"
+require_schedule_booked_count 'Cancellation releases exactly one slot' "$BOOKING_SCHEDULE_ID" 0
+
+request 'Admin synthetic patient B disable' 200 POST \
+  "$BASE_URL/api/admin/accounts/$SYNTHETIC_PATIENT_ID/disable" \
+  "$ADMIN_COOKIES" '' "$ADMIN_CSRF_TOKEN"
+require_contains 'Admin synthetic patient B disable' '"enabled":false'
+SYNTHETIC_PATIENT_DISABLED=1
+
 mock_stats
 CHAT_COUNT_BEFORE_EMERGENCY="$(json_number_field chatCompletionCount)"
 request 'Patient emergency symptom triage' 200 POST "$BASE_URL/api/triage/evaluate" \
@@ -366,4 +544,4 @@ request 'Admin account list' 200 GET "$BASE_URL/api/admin/accounts" "$ADMIN_COOK
 require_contains 'Admin account list' '"username":"patient01"'
 require_contains 'Admin account list' '"username":"admin01"'
 
-printf 'Foundation and AI full-stack smoke test -> PASS\n'
+printf 'Foundation, AI, and booking full-stack smoke test -> PASS\n'
