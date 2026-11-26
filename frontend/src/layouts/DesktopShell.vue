@@ -42,6 +42,7 @@ async function handleLogout() {
         <el-menu-item index="/appointments" disabled>我的预约</el-menu-item>
         <el-menu-item v-if="isAdmin" index="/admin/departments">科室管理</el-menu-item>
         <el-menu-item v-if="isAdmin" index="/admin/doctors">医生管理</el-menu-item>
+        <el-menu-item v-if="isAdmin" index="/admin/schedules">排班管理</el-menu-item>
         <el-menu-item v-if="isAdmin" index="/admin/accounts">测试账号</el-menu-item>
         <el-menu-item v-if="isAdmin" index="/admin/knowledge">知识库</el-menu-item>
         <el-menu-item v-if="isAdmin" index="/admin/handoff-tickets">人工工单</el-menu-item>

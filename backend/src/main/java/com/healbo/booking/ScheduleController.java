@@ -1,0 +1,51 @@
+package com.healbo.booking;
+
+import com.healbo.hospital.Doctor;
+import com.healbo.hospital.DoctorRepository;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.NoSuchElementException;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/schedules")
+public class ScheduleController {
+    private final DoctorRepository doctors;
+    private final DoctorScheduleRepository schedules;
+    private final Clock clock;
+
+    public ScheduleController(
+            DoctorRepository doctors,
+            DoctorScheduleRepository schedules,
+            Clock clock
+    ) {
+        this.doctors = doctors;
+        this.schedules = schedules;
+        this.clock = clock;
+    }
+
+    @GetMapping
+    public List<ScheduleView> queryBookableSchedules(
+            @RequestParam Long doctorId,
+            @RequestParam LocalDate date
+    ) {
+        if (date.isBefore(LocalDate.now(clock))) {
+            return List.of();
+        }
+        Doctor doctor = doctors.findById(doctorId)
+            .filter(Doctor::isActive)
+            .orElseThrow(() -> new NoSuchElementException("Doctor not found"));
+        LocalDateTime now = LocalDateTime.now(clock);
+        return schedules.findByWorkDateAndStatusOrderByStartTimeAsc(date, ScheduleStatus.OPEN)
+            .stream()
+            .filter(schedule -> schedule.getDoctorId().equals(doctor.getId()))
+            .filter(schedule -> schedule.isBookable(now))
+            .map(ScheduleView::from)
+            .toList();
+    }
+}
