@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -95,6 +96,44 @@ class KnowledgeIndexServiceIntegrationTest {
         jdbc.execute("DROP TRIGGER IF EXISTS " + REJECT_APPROVAL_TRIGGER);
         chunks.deleteAll();
         documents.deleteAll();
+    }
+
+    @Test
+    void newApprovedVersionArchivesPreviousVersionInRealMysql() {
+        KnowledgeDocument first = documents.saveAndFlush(new KnowledgeDocument(
+            "挂号规则", "versioned.md", "第一版规则", "admin01", 1));
+        service.approveAndIndex(first.getId());
+        KnowledgeDocument second = documents.saveAndFlush(new KnowledgeDocument(
+            "挂号规则", "versioned.md", "第二版规则", "admin01", 2));
+
+        service.approveAndIndex(second.getId());
+
+        assertThat(documents.findById(first.getId())).hasValueSatisfying(saved ->
+            assertThat(saved.getStatus()).isEqualTo(KnowledgeStatus.ARCHIVED));
+        assertThat(documents.findById(second.getId())).hasValueSatisfying(saved ->
+            assertThat(saved.getStatus()).isEqualTo(KnowledgeStatus.APPROVED));
+        verify(store).delete(List.of(first.getId() + ":1:0"));
+    }
+
+    @Test
+    void failedNewVersionLeavesPreviousApprovedVersionActiveInRealMysql() {
+        KnowledgeDocument first = documents.saveAndFlush(new KnowledgeDocument(
+            "挂号规则", "versioned.md", "第一版规则", "admin01", 1));
+        service.approveAndIndex(first.getId());
+        KnowledgeDocument second = documents.saveAndFlush(new KnowledgeDocument(
+            "挂号规则", "versioned.md", "第二版规则", "admin01", 2));
+        doThrow(new IllegalStateException("forced indexing failure"))
+            .when(store).upsert(eq(second.getId() + ":2:0"), any(), any());
+
+        assertThatThrownBy(() -> service.approveAndIndex(second.getId()))
+            .isInstanceOf(ResponseStatusException.class)
+            .hasFieldOrPropertyWithValue("statusCode", HttpStatus.SERVICE_UNAVAILABLE);
+
+        assertThat(documents.findById(first.getId())).hasValueSatisfying(saved ->
+            assertThat(saved.getStatus()).isEqualTo(KnowledgeStatus.APPROVED));
+        assertThat(documents.findById(second.getId())).hasValueSatisfying(saved ->
+            assertThat(saved.getStatus()).isEqualTo(KnowledgeStatus.DRAFT));
+        verify(store, never()).delete(List.of(first.getId() + ":1:0"));
     }
 
     @Test

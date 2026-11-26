@@ -14,11 +14,13 @@ import com.healbo.ai.AiProperties;
 import com.healbo.ai.AiServicesFactory;
 import com.healbo.ai.GroundedAnswerService;
 import com.healbo.ai.HospitalQueryTools;
+import com.healbo.ai.MedicalAnswerSafetyPolicy;
 import com.healbo.ai.ModelCallLogger;
 import com.healbo.ai.SensitiveDataSanitizer;
 import com.healbo.booking.AppointmentTools;
 import com.healbo.knowledge.KnowledgeChunkRepository;
 import com.healbo.knowledge.KnowledgeDocumentRepository;
+import com.healbo.knowledge.KnowledgeRetrievalProperties;
 import com.healbo.knowledge.KnowledgeRetriever;
 import com.healbo.knowledge.MilvusKnowledgeStore;
 import com.healbo.security.AiRateLimiter;
@@ -97,9 +99,10 @@ class ChatServiceEmbeddingFailureTest {
             "http://localhost", "offline-key", "offline-chat", "offline-embedding", 2, "localhost", 19530);
         KnowledgeRetriever retriever = new KnowledgeRetriever(
             model, store, mock(KnowledgeChunkRepository.class), mock(KnowledgeDocumentRepository.class),
-            mock(ModelCallLogger.class), properties
+            mock(ModelCallLogger.class), properties, new KnowledgeRetrievalProperties(0.65)
         );
-        GroundedAnswerService answers = new GroundedAnswerService(retriever, factory, mock(ModelCallLogger.class));
+        GroundedAnswerService answers = new GroundedAnswerService(retriever, factory,
+            mock(ModelCallLogger.class), new MedicalAnswerSafetyPolicy());
         return new ChatService(
             conversations, messages, answers, mock(HospitalQueryTools.class), new SensitiveDataSanitizer(),
             rateLimiter, mock(ModelCallLogger.class), handoffTickets, mock(AppointmentTools.class)

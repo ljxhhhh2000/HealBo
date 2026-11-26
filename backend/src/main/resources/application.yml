@@ -27,6 +27,18 @@ management:
       exposure:
         include: health,info
 healbo:
+  deployment:
+    # Non-loopback values require explicit non-default secrets at startup.
+    api-bind-address: ${HEALBO_API_BIND_ADDRESS:127.0.0.1}
+    web-bind-address: ${HEALBO_WEB_BIND_ADDRESS:127.0.0.1}
+  demo:
+    # Local-only seeded accounts; disable for non-demo deployments.
+    seed-accounts: ${HEALBO_DEMO_SEED_ACCOUNTS:true}
+    patient-password: ${HEALBO_DEMO_PATIENT_PASSWORD:Patient@123}
+    admin-password: ${HEALBO_DEMO_ADMIN_PASSWORD:Admin@123}
+  knowledge:
+    # Conservative cosine-similarity floor for RAG context only; never a medical-confidence score.
+    minimum-similarity: ${KNOWLEDGE_MIN_SIMILARITY:0.65}
   booking:
     clinic-timezone: ${CLINIC_TIMEZONE:Asia/Shanghai}
     preview-secret: ${BOOKING_PREVIEW_SECRET:local-preview-secret-change-me}

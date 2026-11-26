@@ -12,6 +12,7 @@ import dev.langchain4j.model.output.TokenUsage;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
@@ -59,13 +60,30 @@ public class KnowledgeIndexService {
 
     public KnowledgeView approveAndIndex(Long documentId) {
         List<String> newVectorIds = new ArrayList<>();
+        List<String> supersededVectorIds = new ArrayList<>();
+        Map<KnowledgeDocument, Instant> supersededApprovals = new LinkedHashMap<>();
         AtomicReference<KnowledgeDocument> documentReference = new AtomicReference<>();
         try {
-            return transactions.execute(status -> {
-                KnowledgeDocument document = documents.findByIdForUpdate(documentId)
+            KnowledgeView view = transactions.execute(status -> {
+                String sourceName = documents.findSourceNameById(documentId)
+                    .orElseThrow(() -> notFound("Knowledge document not found"));
+                List<KnowledgeDocument> sourceDocuments =
+                    documents.findBySourceNameOrderByVersionAscForUpdate(sourceName);
+                KnowledgeDocument document = sourceDocuments.stream()
+                    .filter(item -> item.getId().equals(documentId))
+                    .findFirst()
                     .orElseThrow(() -> notFound("Knowledge document not found"));
                 if (document.getStatus() != KnowledgeStatus.DRAFT) {
                     throw notFound("Knowledge document not found");
+                }
+                int highestApprovedVersion = sourceDocuments.stream()
+                    .filter(item -> item.getStatus() == KnowledgeStatus.APPROVED)
+                    .mapToInt(KnowledgeDocument::getVersion)
+                    .max()
+                    .orElse(0);
+                if (document.getVersion() <= highestApprovedVersion) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "A newer version of this source is already approved");
                 }
                 documentReference.set(document);
 
@@ -94,16 +112,32 @@ public class KnowledgeIndexService {
 
                 document.approve(Instant.now());
                 documents.save(document);
+                for (KnowledgeDocument previous : sourceDocuments) {
+                    if (previous.getId().equals(documentId)
+                        || previous.getStatus() != KnowledgeStatus.APPROVED) {
+                        continue;
+                    }
+                    supersededVectorIds.addAll(chunks
+                        .findByDocumentIdOrderByChunkIndexAsc(previous.getId()).stream()
+                        .map(KnowledgeChunk::getMilvusId)
+                        .filter(id -> id != null && !id.isBlank())
+                        .toList());
+                    supersededApprovals.put(previous, previous.getApprovedAt());
+                    previous.archive();
+                    documents.save(previous);
+                }
                 return KnowledgeView.from(document);
             });
+            cleanupSupersededVectors(supersededVectorIds);
+            return view;
         } catch (RuntimeException exception) {
             KnowledgeDocument document = documentReference.get();
             if (document != null) {
                 document.restoreDraft();
             }
+            supersededApprovals.forEach(KnowledgeDocument::restoreApproved);
             cleanupVectors(newVectorIds, documentId);
-            if (exception instanceof ResponseStatusException statusException
-                    && statusException.getStatusCode() == HttpStatus.NOT_FOUND) {
+            if (exception instanceof ResponseStatusException statusException) {
                 throw statusException;
             }
             throw unavailable("Knowledge indexing is temporarily unavailable", exception);
@@ -173,6 +207,18 @@ public class KnowledgeIndexService {
         } catch (RuntimeException exception) {
             logger.warn("event=vector_cleanup_failed traceId={} documentId={}",
                 TraceUtils.currentTraceId(), documentId);
+        }
+    }
+
+    private void cleanupSupersededVectors(List<String> vectorIds) {
+        if (vectorIds.isEmpty()) {
+            return;
+        }
+        try {
+            store.delete(vectorIds);
+        } catch (RuntimeException exception) {
+            logger.warn("event=superseded_vector_cleanup_failed traceId={} vectorCount={}",
+                TraceUtils.currentTraceId(), vectorIds.size());
         }
     }
 

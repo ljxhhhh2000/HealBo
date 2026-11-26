@@ -10,7 +10,9 @@ function hash(value) {
 }
 
 function tokenize(text) {
-  const normalized = text.normalize('NFKC').toLowerCase();
+  const normalized = text.normalize('NFKC').toLowerCase()
+    .replace(/\[(?:手机号|身份证号)已隐藏\]/gu, ' ')
+    .replace(/(?:我的)?手机号是|身份证号是/gu, ' ');
   const tokens = normalized.match(/[\p{Script=Han}]|[a-z0-9]+/gu) ?? [];
   const features = [];
   for (let index = 0; index < tokens.length; index += 1) {

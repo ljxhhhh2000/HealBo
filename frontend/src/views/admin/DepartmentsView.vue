@@ -25,6 +25,7 @@ interface Department {
 const departments = ref<Department[]>([])
 const loading = ref(false)
 const submitting = ref(false)
+const deactivatingId = ref<number | null>(null)
 const errorMessage = ref('')
 const formRef = ref<FormInstance>()
 const form = reactive({ name: '', description: '' })
@@ -36,7 +37,7 @@ async function loadDepartments() {
   loading.value = true
   errorMessage.value = ''
   try {
-    departments.value = await api<Department[]>('/departments')
+    departments.value = await api<Department[]>('/admin/departments')
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '科室列表加载失败，请稍后重试'
   } finally {
@@ -69,6 +70,21 @@ async function createDepartment() {
   }
 }
 
+async function deactivateDepartment(department: Department) {
+  deactivatingId.value = department.id
+  errorMessage.value = ''
+  try {
+    const updated = await api<Department>(`/admin/departments/${department.id}/deactivate`, { method: 'POST' })
+    const index = departments.value.findIndex((item) => item.id === updated.id)
+    if (index >= 0) departments.value[index] = updated
+    ElMessage.success('科室已停用，已有确认预约仍保留')
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '科室停用失败，请稍后重试'
+  } finally {
+    deactivatingId.value = null
+  }
+}
+
 onMounted(loadDepartments)
 </script>
 
@@ -78,7 +94,7 @@ onMounted(loadDepartments)
       <div>
         <p class="eyebrow">医院基础数据</p>
         <h1 id="departments-title">科室管理</h1>
-        <p class="page-description">维护可用于智能分诊和预约挂号的科室。</p>
+        <p class="page-description">维护可用于智能分诊和预约挂号的科室。停用后不能新增预约，已有确认预约仍保留。</p>
       </div>
       <el-button :loading="loading" @click="loadDepartments">刷新列表</el-button>
     </header>
@@ -130,7 +146,7 @@ onMounted(loadDepartments)
       <template #header>
         <div class="card-heading">
           <strong>科室列表</strong>
-          <span>共 {{ departments.length }} 个启用科室</span>
+          <span>共 {{ departments.length }} 个科室</span>
         </div>
       </template>
       <el-table v-loading="loading" :data="departments" empty-text="暂无启用科室" stripe>
@@ -142,6 +158,18 @@ onMounted(loadDepartments)
             <el-tag :type="row.active ? 'success' : 'info'">
               {{ row.active ? '启用' : '停用' }}
             </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="110">
+          <template #default="{ row }">
+            <el-button
+              v-if="row.active"
+              size="small"
+              :loading="deactivatingId === row.id"
+              @click="deactivateDepartment(row as Department)"
+            >
+              停用
+            </el-button>
           </template>
         </el-table-column>
       </el-table>

@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -61,6 +62,9 @@ class KnowledgeIndexServiceTest {
     void setUp() {
         ReflectionTestUtils.setField(document, "id", 1L);
         when(transactions.getTransaction(any())).thenReturn(transaction);
+        when(documents.findSourceNameById(1L)).thenReturn(Optional.of("a.md"));
+        when(documents.findBySourceNameOrderByVersionAscForUpdate("a.md"))
+            .thenReturn(List.of(document));
         when(documents.findByIdForUpdate(1L)).thenReturn(Optional.of(document));
         when(chunks.save(any(KnowledgeChunk.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(model.embed(any(TextSegment.class)))
@@ -175,6 +179,7 @@ class KnowledgeIndexServiceTest {
             "第一段。\n\n" + "A".repeat(120) + "\n\n" + "B".repeat(700));
         doThrow(new RuntimeException("milvus down"))
             .when(store).upsert(eq("1:1:1"), any(float[].class), anyMap());
+        doNothing().when(store).upsert(eq("1:1:0"), any(float[].class), anyMap());
 
         assertThatThrownBy(() -> service().approveAndIndex(1L))
             .isInstanceOf(ResponseStatusException.class)
@@ -204,7 +209,7 @@ class KnowledgeIndexServiceTest {
 
     @Test
     void initialRepositoryFailureReturnsStable503() {
-        when(documents.findByIdForUpdate(1L)).thenThrow(new RuntimeException("database down"));
+        when(documents.findSourceNameById(1L)).thenThrow(new RuntimeException("database down"));
 
         assertThatThrownBy(() -> service().approveAndIndex(1L))
             .isInstanceOf(ResponseStatusException.class)
@@ -216,7 +221,7 @@ class KnowledgeIndexServiceTest {
 
     @Test
     void missingDocumentReturns404WithoutSideEffects() {
-        when(documents.findByIdForUpdate(1L)).thenReturn(Optional.empty());
+        when(documents.findSourceNameById(1L)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service().approveAndIndex(1L))
             .isInstanceOf(ResponseStatusException.class)
@@ -263,6 +268,80 @@ class KnowledgeIndexServiceTest {
         ArgumentCaptor<Collection<String>> deleted = ArgumentCaptor.captor();
         verify(store).delete(deleted.capture());
         assertThat(deleted.getValue()).containsExactly("1:1:0");
+    }
+
+    @Test
+    void successfulNewVersionArchivesPreviousApprovedSourceAndDeletesOldVectorsAfterCommit() {
+        KnowledgeDocument previous = new KnowledgeDocument("旧版本", "a.md", "旧内容", "admin01", 1);
+        ReflectionTestUtils.setField(previous, "id", 1L);
+        previous.approve(Instant.parse("2026-01-01T00:00:00Z"));
+        KnowledgeDocument next = new KnowledgeDocument("新版本", "a.md", "新内容", "admin01", 2);
+        ReflectionTestUtils.setField(next, "id", 2L);
+        when(documents.findSourceNameById(2L)).thenReturn(Optional.of("a.md"));
+        when(documents.findBySourceNameOrderByVersionAscForUpdate("a.md"))
+            .thenReturn(List.of(previous, next));
+        when(chunks.findByDocumentIdOrderByChunkIndexAsc(2L)).thenReturn(List.of());
+        when(chunks.findByDocumentIdOrderByChunkIndexAsc(1L)).thenReturn(List.of(
+            new KnowledgeChunk(1L, 0, "旧内容", "1:1:0")
+        ));
+
+        KnowledgeView view = service().approveAndIndex(2L);
+
+        assertThat(view.version()).isEqualTo(2);
+        assertThat(next.getStatus()).isEqualTo(KnowledgeStatus.APPROVED);
+        assertThat(previous.getStatus()).isEqualTo(KnowledgeStatus.ARCHIVED);
+        InOrder order = inOrder(documents, transactions, store);
+        order.verify(documents).save(next);
+        order.verify(documents).save(previous);
+        order.verify(transactions).commit(transaction);
+        order.verify(store).delete(List.of("1:1:0"));
+    }
+
+    @Test
+    void olderDraftCannotReplaceANewerApprovedVersion() {
+        KnowledgeDocument older = new KnowledgeDocument("旧版本", "a.md", "旧内容", "admin01", 1);
+        ReflectionTestUtils.setField(older, "id", 1L);
+        KnowledgeDocument newer = new KnowledgeDocument("新版本", "a.md", "新内容", "admin01", 2);
+        ReflectionTestUtils.setField(newer, "id", 2L);
+        newer.approve(Instant.parse("2026-01-01T00:00:00Z"));
+        when(documents.findSourceNameById(1L)).thenReturn(Optional.of("a.md"));
+        when(documents.findBySourceNameOrderByVersionAscForUpdate("a.md"))
+            .thenReturn(List.of(older, newer));
+
+        assertThatThrownBy(() -> service().approveAndIndex(1L))
+            .isInstanceOf(ResponseStatusException.class)
+            .hasFieldOrPropertyWithValue("statusCode", HttpStatus.CONFLICT);
+
+        assertThat(older.getStatus()).isEqualTo(KnowledgeStatus.DRAFT);
+        assertThat(newer.getStatus()).isEqualTo(KnowledgeStatus.APPROVED);
+        verifyNoInteractions(chunks, model, store);
+    }
+
+    @Test
+    void failedNewVersionIndexingLeavesPreviousApprovedVersionActive() {
+        KnowledgeDocument previous = new KnowledgeDocument("旧版本", "a.md", "旧内容", "admin01", 1);
+        ReflectionTestUtils.setField(previous, "id", 1L);
+        previous.approve(Instant.parse("2026-01-01T00:00:00Z"));
+        KnowledgeDocument next = new KnowledgeDocument("新版本", "a.md", "新内容", "admin01", 2);
+        ReflectionTestUtils.setField(next, "id", 2L);
+        when(documents.findSourceNameById(2L)).thenReturn(Optional.of("a.md"));
+        when(documents.findBySourceNameOrderByVersionAscForUpdate("a.md"))
+            .thenReturn(List.of(previous, next));
+        when(chunks.findByDocumentIdOrderByChunkIndexAsc(2L)).thenReturn(List.of());
+        when(chunks.findByDocumentIdOrderByChunkIndexAsc(1L)).thenReturn(List.of(
+            new KnowledgeChunk(1L, 0, "旧内容", "1:1:0")
+        ));
+        doThrow(new RuntimeException("milvus down"))
+            .when(store).upsert(eq("2:2:0"), any(float[].class), anyMap());
+
+        assertThatThrownBy(() -> service().approveAndIndex(2L))
+            .isInstanceOf(ResponseStatusException.class)
+            .hasFieldOrPropertyWithValue("statusCode", HttpStatus.SERVICE_UNAVAILABLE);
+
+        assertThat(previous.getStatus()).isEqualTo(KnowledgeStatus.APPROVED);
+        assertThat(next.getStatus()).isEqualTo(KnowledgeStatus.DRAFT);
+        verify(store, never()).delete(List.of("1:1:0"));
+        verify(documents, never()).save(previous);
     }
 
     @Test

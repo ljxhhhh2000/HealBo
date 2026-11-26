@@ -1,9 +1,15 @@
 package com.healbo.ai;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+
+import com.healbo.booking.AuditDetails;
+import com.healbo.booking.AuditService;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
@@ -44,6 +50,25 @@ class ModelCallLoggerTest {
         logger.resetOperationCounts();
 
         assertThat(logger.operationCounts()).isEmpty();
+    }
+
+    @Test
+    void persistsSafeModelCallAuditMetadataWithoutPromptOrResponse() {
+        AuditService audit = mock(AuditService.class);
+        ModelCallLogger logger = new ModelCallLogger(audit);
+
+        logger.log("internal-user-id", "trace-audit", "CHAT", "mock-chat",
+            "healbo-grounded-v1", 15, false, 2, 9);
+
+        ArgumentCaptor<AuditDetails> details = ArgumentCaptor.forClass(AuditDetails.class);
+        verify(audit).failureWithTrace(org.mockito.ArgumentMatchers.eq("trace-audit"),
+            org.mockito.ArgumentMatchers.eq("internal-user-id"),
+            org.mockito.ArgumentMatchers.eq("MODEL_CALL"), org.mockito.ArgumentMatchers.eq("MODEL"),
+            org.mockito.ArgumentMatchers.eq("CHAT"), details.capture());
+        assertThat(details.getValue().modelName()).isEqualTo("mock-chat");
+        assertThat(details.getValue().promptVersion()).isEqualTo("healbo-grounded-v1");
+        assertThat(details.getValue().latencyMs()).isEqualTo(15L);
+        assertThat(details.getValue().sourceCount()).isEqualTo(2);
     }
 
     @Test

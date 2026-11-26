@@ -130,7 +130,8 @@ describe('SchedulesView', () => {
   beforeEach(() => {
     vi.mocked(api).mockReset()
     vi.mocked(api).mockImplementation(async (path) => {
-      if (path === '/doctors') return [doctor]
+      if (path === '/admin/doctors') return [doctor]
+      if (path === '/admin/schedules/30/close') return { ...schedules[0], status: 'CLOSED' }
       if (path.startsWith('/admin/schedules?')) return schedules
       return undefined
     })
@@ -178,9 +179,25 @@ describe('SchedulesView', () => {
     expect(api).toHaveBeenCalledWith('/admin/schedules?doctorId=7&date=2027-01-15')
   })
 
+  it('closes a schedule and documents that confirmed appointments are preserved', async () => {
+    const wrapper = mountView()
+    await selectScheduleContext(wrapper)
+    await buttonByName(wrapper, '查询排班').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('停诊后已有确认预约仍保留')
+    const closeButtons = wrapper.findAll('button').filter((button) => button.text().includes('停诊'))
+    expect(closeButtons.length).toBeGreaterThan(0)
+    await closeButtons[0].trigger('click')
+    await flushPromises()
+
+    expect(api).toHaveBeenCalledWith('/admin/schedules/30/close', { method: 'POST' })
+    expect(api).toHaveBeenCalledWith('/admin/schedules?doctorId=7&date=2027-01-15')
+  })
+
   it('shows server validation errors without discarding the form', async () => {
     vi.mocked(api).mockImplementation(async (path) => {
-      if (path === '/doctors') return [doctor]
+      if (path === '/admin/doctors') return [doctor]
       if (path === '/admin/schedules') {
         throw new Error('Schedule already exists for this doctor at the selected start time')
       }

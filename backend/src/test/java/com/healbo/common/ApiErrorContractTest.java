@@ -10,7 +10,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.healbo.booking.AuditLogRepository;
+import com.healbo.booking.AuditService;
 import com.healbo.booking.DoctorScheduleRepository;
+import com.healbo.booking.EmergencyHoldService;
 import com.healbo.conversation.ConversationRepository;
 import com.healbo.conversation.MessageRepository;
 import com.healbo.conversation.TriageSessionRepository;
@@ -80,6 +82,12 @@ class ApiErrorContractTest {
 
     @MockitoBean
     private AuditLogRepository auditLogs;
+
+    @MockitoBean
+    private AuditService auditService;
+
+    @MockitoBean
+    private EmergencyHoldService emergencyHolds;
 
     @MockitoBean
     private com.healbo.booking.AppointmentService appointmentService;

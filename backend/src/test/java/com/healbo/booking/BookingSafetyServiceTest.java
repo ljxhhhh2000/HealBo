@@ -14,7 +14,8 @@ import org.junit.jupiter.api.Test;
 
 class BookingSafetyServiceTest {
     private final TriageSessionRepository triageSessions = mock(TriageSessionRepository.class);
-    private final BookingSafetyService service = new BookingSafetyService(triageSessions);
+    private final EmergencyHoldService holds = mock(EmergencyHoldService.class);
+    private final BookingSafetyService service = new BookingSafetyService(holds, triageSessions);
 
     @Test
     void allowsBookingWhenPatientHasNoTriageSession() {
@@ -47,6 +48,23 @@ class BookingSafetyServiceTest {
                 "patient-1", "conversation-1", "summary", null, "rules", "model")));
 
         assertThat(service.isEmergencyBlocked("patient-1")).isFalse();
+    }
+
+    @Test
+    void activeDurableHoldBlocksEvenWhenLatestMongoTriageIsSafe() {
+        when(holds.isBlocked("patient-1")).thenReturn(true);
+        when(triageSessions.findByPatientIdOrderByCreatedAtDesc("patient-1"))
+            .thenReturn(List.of(session("latest", false)));
+
+        assertThat(service.isEmergencyBlocked("patient-1")).isTrue();
+    }
+
+    @Test
+    void mongoTriageLookupFailureFailsClosed() {
+        when(triageSessions.findByPatientIdOrderByCreatedAtDesc("patient-1"))
+            .thenThrow(new IllegalStateException("Mongo unavailable"));
+
+        assertThat(service.isEmergencyBlocked("patient-1")).isTrue();
     }
 
     private static TriageSessionDocument session(String id, boolean emergency) {

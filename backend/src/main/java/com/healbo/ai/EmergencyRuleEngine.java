@@ -50,9 +50,18 @@ public class EmergencyRuleEngine {
             + "(?:left|right)side.{0,12}(?:weakness|weak|numb|paralyzed)"),
         Pattern.compile("(?:严重|剧烈|非常|极度|十分|很|大口|不停|突然|快要).{0,6}"
             + "(?:呼吸困难|喘不上气|喘不过气|窒息)|(?:呼吸困难|喘不上气|喘不过气).{0,6}"
-            + "(?:严重|剧烈|非常|极度|十分|很|快要窒息)|severe.{0,20}"
-            + "(?:breathingdifficulty|shortnessofbreath|difficultybreathing)|strugglingtobreathe|gaspingforair"),
+            + "(?:严重|剧烈|非常|极度|十分|很|快要窒息)|"
+            + "(?:呼吸困难|喘不上气|喘不过气|breathingdifficulty|difficultybreathing|"
+            + "shortnessofbreath|troublebreathing).{0,16}"
+            + "(?:还没有|尚未|仍未|仍然没有|没有|没|未能|没能|未|还|仍|hasnot|hasnt|havenot|havent|isnt|arent|wasnt|werent|notyet|not)"
+            + ".{0,4}(?:缓解|停止|恢复|好转|resolved|stopped|recovered)|"
+            + "severe.{0,20}(?:breathingdifficulty|shortnessofbreath|difficultybreathing)|"
+            + "strugglingtobreathe|gaspingforair"),
         Pattern.compile("大量出血|出血不止|血流不止|失血过多|持续出血|血一直流|血不停|"
+            + "(?:出血|血).{0,16}(?:还没有|尚未|仍未|仍然没有|没有|没|未能|没能|未).{0,4}(?:停止|止血|控制)|"
+            + "(?:heavy|severe).{0,8}bleeding|"
+            + "(?:bleeding|blood).{0,24}(?:hasnot|hasnt|havenot|havent|notyet|hasyetto|cannot|cant|couldnt|wont|willnot)"
+            + ".{0,12}(?:stop|stopped|becontrolled|controlled)|"
             + "bleedingheavily|uncontrolledbleeding|bloodkeepsflowing|bleedingwontstop|"
             + "bleedingwillnotstop|cannotstopthebleeding|(?:血|blood).{0,16}止不住|"
             + "(?:止不住|停不下).{0,8}(?:血|bleeding)|"
@@ -88,7 +97,11 @@ public class EmergencyRuleEngine {
             + "now(?:feels)?(?:better|fine|normal|recovered)|resolved|recovered|nolonger|notanymore|"
             + "stopped|hasstopped|overnow");
     private static final Pattern NEGATED_RESOLUTION = Pattern.compile(
-        "(?:cannot|cant|wont|willnot|doesnot|doesnt|dont)(?:be)?(?:stopped|controlled)$");
+        "(?:没有|没|未能|没能|未|尚未|仍|仍然|依旧|还)(?:有)?(?:完全|逐渐)?"
+            + "(?:恢复|缓解|好转|消失|停止|痊愈|稳定)?$|"
+            + "(?:not|never|hasnot|hasnt|havenot|havent|doesnot|doesnt|didnot|didnt|isnt|arent|wasnt|werent|cannot|cant|couldnt|wont|willnot)"
+            + "(?:yet|been|be)?(?:fully|completely)?(?:stopped|controlled|resolved|recovered)|"
+            + "(?:still|currently)(?:has|have|is)?(?:not|never)$");
     private static final Pattern CURRENT_AGAIN = Pattern.compile(
         "又|再次|重新|现在仍|目前仍|依旧|仍然|again|still|recurred|returned");
     private static final Pattern DIRECT_NEGATION = Pattern.compile(
@@ -179,9 +192,10 @@ public class EmergencyRuleEngine {
 
     private static boolean isNegated(String clause, int start, int end) {
         String prefix = clause.substring(0, start);
+        String suffix = clause.substring(end);
         if (NEGATED_MATCH.matcher(clause.substring(start, end)).find()
             || DIRECT_NEGATION.matcher(prefix).find()
-            || POST_NEGATION.matcher(clause.substring(end)).find()) {
+            || (!NEGATED_RESOLUTION.matcher(suffix).find() && POST_NEGATION.matcher(suffix).find())) {
             return true;
         }
         Matcher negation = NEGATION_SCOPE.matcher(prefix);

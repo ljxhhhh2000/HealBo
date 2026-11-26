@@ -1,5 +1,7 @@
 package com.healbo.hospital;
 
+import com.healbo.booking.AuditDetails;
+import com.healbo.booking.AuditService;
 import com.healbo.common.ApiError;
 import com.healbo.common.ApiErrorWriter;
 import jakarta.servlet.http.HttpServletRequest;
@@ -7,14 +9,18 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import java.util.List;
 import java.util.NoSuchElementException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/admin")
@@ -22,15 +28,18 @@ public class AdminHospitalController {
     private final DepartmentRepository departments;
     private final DoctorRepository doctors;
     private final ApiErrorWriter errorWriter;
+    private final AuditService audit;
 
     public AdminHospitalController(
             DepartmentRepository departments,
             DoctorRepository doctors,
-            ApiErrorWriter errorWriter
+            ApiErrorWriter errorWriter,
+            AuditService audit
     ) {
         this.departments = departments;
         this.doctors = doctors;
         this.errorWriter = errorWriter;
+        this.audit = audit;
     }
 
     public record CreateDepartmentRequest(
@@ -45,6 +54,55 @@ public class AdminHospitalController {
         @Size(max = 255) String specialty
     ) {}
 
+    @GetMapping("/departments")
+    public List<DepartmentController.DepartmentView> listDepartments() {
+        return departments.findAll().stream()
+            .map(DepartmentController.DepartmentView::from).toList();
+    }
+
+    @GetMapping("/doctors")
+    public List<DoctorController.DoctorView> listDoctors() {
+        return doctors.findAll().stream().map(DoctorController.DoctorView::from).toList();
+    }
+
+    @PostMapping("/departments/{id}/deactivate")
+    public DepartmentController.DepartmentView deactivateDepartment(@PathVariable Long id) {
+        try {
+            Department department = departments.findById(id)
+                .orElseThrow(() -> new NoSuchElementException("Department not found"));
+            department.deactivate();
+            DepartmentController.DepartmentView view = DepartmentController.DepartmentView.from(
+                departments.save(department));
+            audit.currentSuccess("DEPARTMENT_DEACTIVATE", "DEPARTMENT", String.valueOf(id),
+                AuditDetails.empty());
+            return view;
+        } catch (RuntimeException exception) {
+            audit.currentFailure("DEPARTMENT_DEACTIVATE", "DEPARTMENT", String.valueOf(id),
+                new AuditDetails(null, null, null, null, null, null,
+                    exception instanceof NoSuchElementException ? "NOT_FOUND" : "FAILURE",
+                    null, null, null, null));
+            throw exception;
+        }
+    }
+
+    @PostMapping("/doctors/{id}/deactivate")
+    public DoctorController.DoctorView deactivateDoctor(@PathVariable Long id) {
+        try {
+            Doctor doctor = doctors.findById(id)
+                .orElseThrow(() -> new NoSuchElementException("Doctor not found"));
+            doctor.deactivate();
+            DoctorController.DoctorView view = DoctorController.DoctorView.from(doctors.save(doctor));
+            audit.currentSuccess("DOCTOR_DEACTIVATE", "DOCTOR", String.valueOf(id), AuditDetails.empty());
+            return view;
+        } catch (RuntimeException exception) {
+            audit.currentFailure("DOCTOR_DEACTIVATE", "DOCTOR", String.valueOf(id),
+                new AuditDetails(null, null, null, null, null, null,
+                    exception instanceof NoSuchElementException ? "NOT_FOUND" : "FAILURE",
+                    null, null, null, null));
+            throw exception;
+        }
+    }
+
     @PostMapping("/departments")
     public ResponseEntity<?> createDepartment(
             @Valid @RequestBody CreateDepartmentRequest request,
@@ -53,6 +111,8 @@ public class AdminHospitalController {
         Department department = new Department(request.name(), request.description());
         try {
             Department saved = departments.save(department);
+            audit.currentSuccess("DEPARTMENT_CREATE", "DEPARTMENT", String.valueOf(saved.getId()),
+                AuditDetails.empty());
             return ResponseEntity.status(HttpStatus.CREATED)
                 .body(DepartmentController.DepartmentView.from(saved));
         } catch (DataIntegrityViolationException exception) {
@@ -70,10 +130,15 @@ public class AdminHospitalController {
     ) {
         Department department = departments.findById(request.departmentId())
             .orElseThrow(() -> new NoSuchElementException("Department not found"));
+        if (!department.isActive()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Department is not active");
+        }
         Doctor doctor = new Doctor(
             department.getId(), request.name(), request.title(), request.specialty());
         try {
             Doctor saved = doctors.save(doctor);
+            audit.currentSuccess("DOCTOR_CREATE", "DOCTOR", String.valueOf(saved.getId()),
+                AuditDetails.empty());
             return ResponseEntity.status(HttpStatus.CREATED)
                 .body(DoctorController.DoctorView.from(saved));
         } catch (DataIntegrityViolationException exception) {

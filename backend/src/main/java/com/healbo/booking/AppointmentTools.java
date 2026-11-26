@@ -11,19 +11,44 @@ import org.springframework.stereotype.Component;
 @Component
 public class AppointmentTools {
     private final AppointmentService appointmentService;
+    private final AuditService audit;
 
-    public AppointmentTools(AppointmentService appointmentService) {
+    public AppointmentTools(AppointmentService appointmentService, AuditService audit) {
         this.appointmentService = appointmentService;
+        this.audit = audit;
     }
 
     @Tool("查询可预约号源；不创建预约")
     public List<ScheduleView> querySchedules(Long departmentId, String date) {
-        return appointmentService.queryBookableSchedules(departmentId, date);
+        try {
+            List<ScheduleView> result = appointmentService.queryBookableSchedules(departmentId, date);
+            audit.currentSuccess("TOOL_CALL", "SCHEDULE_QUERY", String.valueOf(departmentId),
+                new AuditDetails(null, null, null, null, null, "querySchedules",
+                    "SUCCESS", result.size(), null, null, null));
+            return result;
+        } catch (RuntimeException exception) {
+            audit.currentFailure("TOOL_CALL", "SCHEDULE_QUERY", String.valueOf(departmentId),
+                new AuditDetails(null, null, null, null, null, "querySchedules",
+                    "FAILURE", null, null, null, null));
+            throw exception;
+        }
     }
 
     @Tool("创建预约草案；不创建预约，也不返回确认令牌")
     public AppointmentDraftView createAppointmentDraft(Long scheduleId) {
-        return AppointmentDraftView.from(appointmentService.preview(currentPatientId(), scheduleId));
+        try {
+            AppointmentDraftView draft = AppointmentDraftView.from(
+                appointmentService.preview(currentPatientId(), scheduleId));
+            audit.currentSuccess("TOOL_CALL", "SCHEDULE", String.valueOf(scheduleId),
+                new AuditDetails(null, null, null, null, null, "createAppointmentDraft",
+                    "SUCCESS", null, null, null, scheduleId));
+            return draft;
+        } catch (RuntimeException exception) {
+            audit.currentFailure("TOOL_CALL", "SCHEDULE", String.valueOf(scheduleId),
+                new AuditDetails(null, null, null, null, null, "createAppointmentDraft",
+                    "FAILURE", null, null, null, scheduleId));
+            throw exception;
+        }
     }
 
     private String currentPatientId() {

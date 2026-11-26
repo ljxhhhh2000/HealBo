@@ -14,7 +14,9 @@ import java.util.NoSuchElementException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -32,17 +34,20 @@ public class AdminScheduleController {
     private final DoctorScheduleRepository schedules;
     private final ApiErrorWriter errorWriter;
     private final Clock clinicClock;
+    private final AuditService audit;
 
     public AdminScheduleController(
             DoctorRepository doctors,
             DoctorScheduleRepository schedules,
             ApiErrorWriter errorWriter,
-            Clock clinicClock
+            Clock clinicClock,
+            AuditService audit
     ) {
         this.doctors = doctors;
         this.schedules = schedules;
         this.errorWriter = errorWriter;
         this.clinicClock = clinicClock;
+        this.audit = audit;
     }
 
     @PostMapping
@@ -64,6 +69,9 @@ public class AdminScheduleController {
         }
         if (schedules.existsByDoctorIdAndWorkDateAndStartTime(
                 doctor.getId(), request.workDate(), request.startTime())) {
+            audit.currentFailure("SCHEDULE_CREATE", "SCHEDULE", String.valueOf(doctor.getId()),
+                new AuditDetails(null, null, null, null, null, null, "DUPLICATE",
+                    null, null, null, null));
             return duplicateResponse(servletRequest);
         }
 
@@ -72,12 +80,36 @@ public class AdminScheduleController {
             request.capacity());
         try {
             DoctorSchedule saved = schedules.save(schedule);
+            audit.currentSuccess("SCHEDULE_CREATE", "SCHEDULE", String.valueOf(saved.getId()),
+                new AuditDetails(null, null, null, null, null, null, "OPEN",
+                    null, null, null, saved.getId()));
             return ResponseEntity.status(HttpStatus.CREATED).body(ScheduleView.from(saved));
         } catch (DataIntegrityViolationException exception) {
             if (!isDuplicate(exception)) {
                 throw exception;
             }
             return duplicateResponse(servletRequest);
+        }
+    }
+
+    @PostMapping("/{id}/close")
+    @Transactional
+    public ScheduleView closeSchedule(@PathVariable Long id) {
+        try {
+            DoctorSchedule schedule = schedules.lockById(id)
+                .orElseThrow(() -> new NoSuchElementException("Schedule not found"));
+            schedule.close();
+            ScheduleView view = ScheduleView.from(schedule);
+            audit.currentSuccess("SCHEDULE_CLOSE", "SCHEDULE", String.valueOf(id),
+                new AuditDetails(null, null, null, null, null, null, "CLOSED",
+                    null, null, null, id));
+            return view;
+        } catch (RuntimeException exception) {
+            audit.currentFailure("SCHEDULE_CLOSE", "SCHEDULE", String.valueOf(id),
+                new AuditDetails(null, null, null, null, null, null,
+                    exception instanceof NoSuchElementException ? "NOT_FOUND" : "FAILURE",
+                    null, null, null, id));
+            throw exception;
         }
     }
 

@@ -87,6 +87,11 @@ public class KnowledgeDocument {
         this.approvedAt = null;
     }
 
+    public void restoreApproved(Instant approvedAt) {
+        this.status = KnowledgeStatus.APPROVED;
+        this.approvedAt = approvedAt;
+    }
+
     public void archive() {
         this.status = KnowledgeStatus.ARCHIVED;
     }

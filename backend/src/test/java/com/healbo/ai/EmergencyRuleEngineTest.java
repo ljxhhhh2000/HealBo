@@ -62,12 +62,32 @@ class EmergencyRuleEngineTest {
         "chest pain that is unbearable",
         "chest pain with radiation to the left arm",
         "radiating to the left arm with chest pain",
-        "pain in the chest that spreads to the back"
+        "pain in the chest that spreads to the back",
+        "严重呼吸困难还没有缓解",
+        "呼吸困难的症状还没有停止",
+        "严重呼吸困难尚未缓解",
+        "severe breathing difficulty has not resolved",
+        "difficulty breathing has not stopped",
+        "昏迷还没有恢复",
+        "严重胸痛仍未缓解",
+        "大量出血还没有停止",
+        "the patient is still unconscious",
+        "severe chest pain has not yet resolved",
+        "heavy bleeding has not stopped",
+        "the bleeding still will not stop",
+        "the patient has not recovered from loss of consciousness",
+        "severe breathing difficulty hasn't resolved",
+        "breathing difficulty isn't resolved",
+        "breathing difficulty hasn't stopped",
+        "the patient hasn't recovered from loss of consciousness",
+        "heavy bleeding hasn't stopped",
+        "严重呼吸困难仍没缓解",
+        "严重呼吸困难没能缓解"
     })
     void blocksEachRequiredEmergencyCategory(String symptoms) {
         var result = engine.evaluate(symptoms);
 
-        assertThat(result.emergency()).isTrue();
+        assertThat(result.emergency()).as(symptoms).isTrue();
         assertThat(result.message()).contains("120", "急诊");
     }
 

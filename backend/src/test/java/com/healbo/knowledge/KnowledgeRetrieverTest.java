@@ -43,8 +43,9 @@ class KnowledgeRetrieverTest {
     private final ModelCallLogger modelLogger = mock(ModelCallLogger.class);
     private final AiProperties properties = new AiProperties(
         "http://localhost", "offline-key", "offline-chat", "offline-embedding", 2, "localhost", 19530);
+    private final KnowledgeRetrievalProperties retrievalProperties = new KnowledgeRetrievalProperties(0.65);
     private final KnowledgeRetriever retriever = new KnowledgeRetriever(
-        model, store, chunks, documents, modelLogger, properties);
+        model, store, chunks, documents, modelLogger, properties, retrievalProperties);
 
     @AfterEach
     void clearTrace() {
@@ -86,6 +87,41 @@ class KnowledgeRetrieverTest {
         verify(store).search(vector.capture(), eq(5), isNull());
         assertThat(vector.getValue()).containsExactly(VECTOR);
         verifyNoInteractions(chunks, documents);
+    }
+
+    @Test
+    void returnsNoContextWhenEveryVectorMatchIsBelowRelevanceThreshold() {
+        when(model.embed("未知政策问题")).thenReturn(Response.from(Embedding.from(VECTOR)));
+        when(store.search(any(float[].class), eq(5), isNull())).thenReturn(List.of(
+            new MilvusKnowledgeStore.VectorMatch("irrelevant-1", 0.64),
+            new MilvusKnowledgeStore.VectorMatch("irrelevant-2", 0.20)
+        ));
+
+        assertThat(retriever.retrieve("未知政策问题")).isEmpty();
+        verifyNoInteractions(chunks, documents);
+    }
+
+    @Test
+    void keepsMatchesAtOrAboveThresholdWithoutExposingScoreAsMedicalConfidence() {
+        KnowledgeDocument document = approvedDocument(10L, "就诊时间", 1);
+        when(model.embed("几点下班")).thenReturn(Response.from(Embedding.from(VECTOR)));
+        when(store.search(any(float[].class), eq(5), isNull())).thenReturn(List.of(
+            new MilvusKnowledgeStore.VectorMatch("above", 0.80),
+            new MilvusKnowledgeStore.VectorMatch("equal", 0.65),
+            new MilvusKnowledgeStore.VectorMatch("below", 0.649)
+        ));
+        when(chunks.findByMilvusIdIn(anyCollection())).thenReturn(List.of(
+            chunk("above", 10L, "高相关度资料"),
+            chunk("equal", 10L, "阈值相关资料")
+        ));
+        when(documents.findAllById(anyIterable())).thenReturn(List.of(document));
+
+        List<TextSegment> result = retriever.retrieve("几点下班");
+
+        assertThat(result).extracting(segment -> segment.metadata().getString("chunkId"))
+            .containsExactly("above", "equal");
+        assertThat(result).allSatisfy(segment ->
+            assertThat(segment.metadata().toMap()).doesNotContainKeys("score", "confidence"));
     }
 
     @Test
@@ -133,6 +169,26 @@ class KnowledgeRetrieverTest {
         ArgumentCaptor<Iterable<Long>> documentIds = ArgumentCaptor.captor();
         verify(documents).findAllById(documentIds.capture());
         assertThat(documentIds.getValue()).containsExactlyInAnyOrder(20L, 10L);
+    }
+
+    @Test
+    void neverReturnsTwoApprovedVersionsOfTheSameSource() {
+        KnowledgeDocument version1 = approvedDocument(10L, "挂号规则", 1);
+        KnowledgeDocument version2 = approvedDocument(20L, "挂号规则", 2);
+        when(model.embed("挂号规则")).thenReturn(Response.from(Embedding.from(VECTOR)));
+        when(store.search(any(float[].class), eq(5), isNull())).thenReturn(List.of(
+            new MilvusKnowledgeStore.VectorMatch("20:2:0", 0.99),
+            new MilvusKnowledgeStore.VectorMatch("10:1:0", 0.98)
+        ));
+        when(chunks.findByMilvusIdIn(anyCollection())).thenReturn(List.of(
+            chunk("20:2:0", 20L, "最新已审核规则"),
+            chunk("10:1:0", 10L, "旧已审核规则")
+        ));
+        when(documents.findAllById(anyIterable())).thenReturn(List.of(version1, version2));
+
+        assertThat(retriever.retrieve("挂号规则"))
+            .extracting(segment -> segment.metadata().getString("chunkId"))
+            .containsExactly("20:2:0");
     }
 
     @Test

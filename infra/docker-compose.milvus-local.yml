@@ -1,0 +1,7 @@
+# Opt-in host access for local Milvus integration tests only.
+# Internal API access continues to use healbo-milvus:19530 without this file.
+services:
+  healbo-milvus:
+    ports:
+      - "127.0.0.1:19530:19530"
+      - "127.0.0.1:9091:9091"

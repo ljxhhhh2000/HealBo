@@ -15,6 +15,7 @@ import dev.langchain4j.rag.content.retriever.ContentRetriever;
 import dev.langchain4j.rag.query.Query;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -34,6 +35,7 @@ public class KnowledgeRetriever implements ContentRetriever {
     private final KnowledgeDocumentRepository documents;
     private final ModelCallLogger modelLogger;
     private final AiProperties properties;
+    private final KnowledgeRetrievalProperties retrievalProperties;
 
     public KnowledgeRetriever(
             EmbeddingModel model,
@@ -41,7 +43,8 @@ public class KnowledgeRetriever implements ContentRetriever {
             KnowledgeChunkRepository chunks,
             KnowledgeDocumentRepository documents,
             ModelCallLogger modelLogger,
-            AiProperties properties
+            AiProperties properties,
+            KnowledgeRetrievalProperties retrievalProperties
     ) {
         this.model = model;
         this.store = store;
@@ -49,6 +52,7 @@ public class KnowledgeRetriever implements ContentRetriever {
         this.documents = documents;
         this.modelLogger = modelLogger;
         this.properties = properties;
+        this.retrievalProperties = retrievalProperties;
     }
 
     public List<TextSegment> retrieve(String question) {
@@ -74,7 +78,10 @@ public class KnowledgeRetriever implements ContentRetriever {
         modelLogger.log(userId, traceId, "EMBED", properties.embeddingModel(), PROMPT_VERSION,
             elapsedMs(startedAt), true, 0, tokenUsage(response));
         float[] vector = response.content().vector();
-        List<MilvusKnowledgeStore.VectorMatch> matches = store.search(vector, TOP_K, departmentId);
+        List<MilvusKnowledgeStore.VectorMatch> matches = store.search(vector, TOP_K, departmentId).stream()
+            .filter(match -> Double.isFinite(match.score())
+                && match.score() >= retrievalProperties.minimumSimilarity())
+            .toList();
         if (matches.isEmpty()) {
             return List.of();
         }
@@ -91,6 +98,16 @@ public class KnowledgeRetriever implements ContentRetriever {
             .toList();
         Map<Long, KnowledgeDocument> documentsById = documents.findAllById(documentIds).stream()
             .collect(Collectors.toMap(KnowledgeDocument::getId, Function.identity()));
+        Map<String, KnowledgeDocument> currentApprovedBySource = new HashMap<>();
+        for (KnowledgeDocument document : documentsById.values()) {
+            if (document.getStatus() != KnowledgeStatus.APPROVED) {
+                continue;
+            }
+            currentApprovedBySource.merge(document.getSourceName(), document, (existing, candidate) ->
+                candidate.getVersion() > existing.getVersion()
+                    || (candidate.getVersion() == existing.getVersion()
+                    && candidate.getId() > existing.getId()) ? candidate : existing);
+        }
 
         List<TextSegment> segments = new ArrayList<>();
         for (String chunkId : chunkIds) {
@@ -99,7 +116,8 @@ public class KnowledgeRetriever implements ContentRetriever {
                 continue;
             }
             KnowledgeDocument document = documentsById.get(chunk.getDocumentId());
-            if (document == null || document.getStatus() != KnowledgeStatus.APPROVED) {
+            if (document == null || document.getStatus() != KnowledgeStatus.APPROVED
+                || !document.getId().equals(currentApprovedBySource.get(document.getSourceName()).getId())) {
                 continue;
             }
             Map<String, String> metadata = new java.util.HashMap<>();

@@ -4,15 +4,15 @@ services:
   healbo-mysql:
     image: mysql:8.4
     environment:
-      MYSQL_ROOT_PASSWORD: root_local_only
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_local_only}
       MYSQL_DATABASE: healbo
       MYSQL_USER: healbo
-      MYSQL_PASSWORD: healbo_local_only
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-healbo_local_only}
     volumes:
       - ./mysql/init:/docker-entrypoint-initdb.d
       - healbo-mysql-data:/var/lib/mysql
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-proot_local_only"]
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
       interval: 10s
       timeout: 5s
       retries: 20
@@ -47,8 +47,8 @@ services:
   healbo-minio:
     image: docker.m.daocloud.io/bitnamilegacy/minio@sha256:451fe6858cb770cc9d0e77ba811ce287420f781c7c1b806a386f6896471a349c
     environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
     volumes:
       - healbo-minio-data:/bitnami/minio/data
     healthcheck:
@@ -69,9 +69,6 @@ services:
         condition: service_healthy
       healbo-minio:
         condition: service_healthy
-    ports:
-      - "19530:19530"
-      - "9091:9091"
     volumes:
       - healbo-milvus-data:/var/lib/milvus
     healthcheck:
@@ -99,7 +96,14 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: docker
       MYSQL_HOST: healbo-mysql
+      SPRING_DATASOURCE_USERNAME: healbo
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-healbo_local_only}
       MONGO_URI: mongodb://healbo-mongo:27017/healbo
+      HEALBO_API_BIND_ADDRESS: ${API_BIND_ADDRESS:-127.0.0.1}
+      HEALBO_WEB_BIND_ADDRESS: ${WEB_BIND_ADDRESS:-127.0.0.1}
+      HEALBO_DEMO_SEED_ACCOUNTS: ${HEALBO_DEMO_SEED_ACCOUNTS:-true}
+      HEALBO_DEMO_PATIENT_PASSWORD: ${HEALBO_DEMO_PATIENT_PASSWORD:-Patient@123}
+      HEALBO_DEMO_ADMIN_PASSWORD: ${HEALBO_DEMO_ADMIN_PASSWORD:-Admin@123}
       MILVUS_HOST: healbo-milvus
       CLINIC_TIMEZONE: ${CLINIC_TIMEZONE:-Asia/Shanghai}
       BOOKING_PREVIEW_SECRET: ${BOOKING_PREVIEW_SECRET:-local-preview-secret-change-me}
@@ -118,7 +122,7 @@ services:
       healbo-mock-model:
         condition: service_healthy
     ports:
-      - "8080:8080"
+      - "${API_BIND_ADDRESS:-127.0.0.1}:${API_PORT:-8080}:8080"
     healthcheck:
       test:
         - CMD-SHELL
@@ -139,7 +143,7 @@ services:
       healbo-api:
         condition: service_healthy
     ports:
-      - "5173:80"
+      - "${WEB_BIND_ADDRESS:-127.0.0.1}:${WEB_PORT:-5173}:80"
 
 volumes:
   healbo-mysql-data:

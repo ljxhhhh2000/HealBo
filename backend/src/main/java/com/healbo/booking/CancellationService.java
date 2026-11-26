@@ -16,26 +16,43 @@ public class CancellationService {
     private final AppointmentRepository appointmentRepository;
     private final DoctorScheduleRepository doctorScheduleRepository;
     private final IdempotencyRepository idempotencyRepository;
-    private final AuditLogRepository auditLogRepository;
+    private final AuditService audit;
     private final Clock clock;
 
     public CancellationService(
             AppointmentRepository appointmentRepository,
             DoctorScheduleRepository doctorScheduleRepository,
             IdempotencyRepository idempotencyRepository,
-            AuditLogRepository auditLogRepository,
+            AuditService audit,
             Clock clock
     ) {
         this.appointmentRepository = Objects.requireNonNull(appointmentRepository, "appointmentRepository");
         this.doctorScheduleRepository = Objects.requireNonNull(
             doctorScheduleRepository, "doctorScheduleRepository");
         this.idempotencyRepository = Objects.requireNonNull(idempotencyRepository, "idempotencyRepository");
-        this.auditLogRepository = Objects.requireNonNull(auditLogRepository, "auditLogRepository");
+        this.audit = Objects.requireNonNull(audit, "audit");
         this.clock = Objects.requireNonNull(clock, "clock");
     }
 
     @Transactional
     public AppointmentView cancel(
+            String patientId,
+            Long appointmentId,
+            String idempotencyKey,
+            String traceId
+    ) {
+        try {
+            return cancelBooked(patientId, appointmentId, idempotencyKey, traceId);
+        } catch (RuntimeException exception) {
+            audit.failureAfterRollbackWithTrace(traceId, patientId, "APPOINTMENT_CANCEL", "APPOINTMENT",
+                String.valueOf(appointmentId),
+                new AuditDetails(null, null, null, null, null, null,
+                    failureCode(exception), null, null, null, null));
+            throw exception;
+        }
+    }
+
+    private AppointmentView cancelBooked(
             String patientId,
             Long appointmentId,
             String idempotencyKey,
@@ -99,8 +116,17 @@ public class CancellationService {
     ) {
         record.complete(appointment.getId(), JsonUtils.write(view));
         idempotencyRepository.save(record);
-        auditLogRepository.save(AuditLog.success(
-            traceId, appointment.getPatientId(), "APPOINTMENT_CANCEL", "APPOINTMENT",
-            appointment.getId().toString(), view));
+        audit.successWithTrace(traceId, appointment.getPatientId(), "APPOINTMENT_CANCEL", "APPOINTMENT",
+            appointment.getId().toString(),
+            new AuditDetails(null, null, null, null, null, null,
+                "CANCELLED", null, null, null, appointment.getScheduleId()));
+    }
+
+    private static String failureCode(RuntimeException exception) {
+        if (exception instanceof ResponseStatusException status
+                && status.getStatusCode().is4xxClientError()) {
+            return "HTTP_" + status.getStatusCode().value();
+        }
+        return exception.getClass().getSimpleName().toUpperCase(java.util.Locale.ROOT);
     }
 }

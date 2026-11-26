@@ -47,8 +47,9 @@ class GroundedAnswerServiceTest {
     private final ChatMemoryProvider memoryProvider = mock(ChatMemoryProvider.class);
     private final MedicalAssistant assistant = mock(MedicalAssistant.class);
     private final ToolProvider tools = mock(ToolProvider.class);
+    private final MedicalAnswerSafetyPolicy safetyPolicy = new MedicalAnswerSafetyPolicy();
     private final GroundedAnswerService service = new GroundedAnswerService(
-        retriever, factory, new ModelCallLogger()
+        retriever, factory, new ModelCallLogger(), safetyPolicy
     );
 
     @Test
@@ -89,6 +90,22 @@ class GroundedAnswerServiceTest {
             .extracting(value -> value.textSegment().text())
             .containsExactly("门诊开放至下午五点。", "请提前预约。");
         verify(retriever, times(1)).retrieve("几点下班", 7L, null);
+    }
+
+    @Test
+    void unsafeModelAnswerReturnsFixedFallbackWithoutUnsafeTextOrCitations() {
+        when(retriever.retrieve("我该怎么办", null, null)).thenReturn(List.of(
+            segment("的就诊资料", 1, "10:1:0", "已审核内容")
+        ));
+        when(factory.medicalAssistant(any(), any(), any())).thenReturn(assistant);
+        when(assistant.answer("我该怎么办", "c1"))
+            .thenReturn("你患有肺炎，建议服用阿莫西林 500mg，并尽快做 CT。[1]");
+
+        GroundedAnswer answer = service.answer("我该怎么办", null, "c1", null, memoryProvider);
+
+        assertThat(answer.answer()).isEqualTo(MedicalAnswerSafetyPolicy.FALLBACK);
+        assertThat(answer.answer()).doesNotContain("肺炎", "阿莫西林", "CT", "[1]");
+        assertThat(answer.sources()).isEmpty();
     }
 
     @Test
@@ -160,7 +177,7 @@ class GroundedAnswerServiceTest {
     void answerCallProviderRetainsHistoryForSameMemoryIdAcrossServiceCalls() {
         RecordingChatModel model = new RecordingChatModel();
         GroundedAnswerService realService = new GroundedAnswerService(
-            retriever, new AiServicesFactory(model), new ModelCallLogger());
+            retriever, new AiServicesFactory(model), new ModelCallLogger(), safetyPolicy);
         Map<Object, MessageWindowChatMemory> memories = new HashMap<>();
         ChatMemoryProvider provider = memoryId -> memories.computeIfAbsent(memoryId,
             id -> MessageWindowChatMemory.builder().id(id).maxMessages(20).build());

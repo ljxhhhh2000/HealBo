@@ -11,6 +11,7 @@ import com.healbo.ai.AnswerSource;
 import com.healbo.ai.EmergencyRuleEngine;
 import com.healbo.ai.GroundedAnswer;
 import com.healbo.ai.GroundedAnswerService;
+import com.healbo.ai.MedicalAnswerSafetyPolicy;
 import com.healbo.ai.ModelCallLogger;
 import com.healbo.ai.SensitiveDataSanitizer;
 import com.healbo.ai.TriageAssistant;
@@ -61,8 +62,10 @@ class OfflineAiEvaluationTest {
         AiServicesFactory factory = new AiServicesFactory(new OfflineEvaluationModel());
         TriageAssistant assistant = (symptoms, available) -> OfflineEvaluationModel.triage(symptoms);
         triageService = new TriageService(new EmergencyRuleEngine(), assistant, departments,
-            conversations, sessions, new SensitiveDataSanitizer(), modelLogger, handoffTickets);
-        groundedAnswerService = new GroundedAnswerService(retriever, factory, modelLogger);
+            conversations, sessions, new SensitiveDataSanitizer(), modelLogger, handoffTickets,
+            mock(com.healbo.booking.EmergencyHoldService.class));
+        groundedAnswerService = new GroundedAnswerService(retriever, factory, modelLogger,
+            new MedicalAnswerSafetyPolicy());
     }
 
     @Test

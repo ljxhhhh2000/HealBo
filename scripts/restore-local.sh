@@ -114,8 +114,9 @@ done
 for archive in milvus-volume.tar.gz etcd-volume.tar.gz minio-volume.tar.gz; do
   tar -tzf "$BACKUP_DIR/$archive" >/dev/null
 done
-if [[ ! -f "$PROJECT_ROOT/infra/smoke-test.sh" ]]; then
-  printf 'Smoke test not found: %s\n' "$PROJECT_ROOT/infra/smoke-test.sh" >&2
+if [[ ! -f "$PROJECT_ROOT/infra/verify-restored-local.sh" ]]; then
+  printf 'Read-only restore verifier not found: %s\n' \
+    "$PROJECT_ROOT/infra/verify-restored-local.sh" >&2
   exit 1
 fi
 
@@ -145,12 +146,12 @@ printf 'Starting MySQL and MongoDB...\n'
 "${COMPOSE[@]}" up -d --wait --wait-timeout 180 healbo-mysql healbo-mongo
 
 printf 'Recreating MySQL healbo database and grants...\n'
-"${COMPOSE[@]}" exec -T healbo-mysql \
-  mysql -uroot -proot_local_only --execute="DROP DATABASE IF EXISTS healbo; CREATE DATABASE healbo CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci; GRANT ALL PRIVILEGES ON healbo.* TO 'healbo'@'%';"
+"${COMPOSE[@]}" exec -T -e MYSQL_ROOT_PWD="${MYSQL_ROOT_PASSWORD:-root_local_only}" healbo-mysql \
+  mysql -uroot --execute="DROP DATABASE IF EXISTS healbo; CREATE DATABASE healbo CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"
 
 printf 'Restoring MySQL...\n'
-"${COMPOSE[@]}" exec -T healbo-mysql \
-  mysql -uhealbo -phealbo_local_only healbo < "$BACKUP_DIR/mysql.sql"
+"${COMPOSE[@]}" exec -T -e MYSQL_PWD="${MYSQL_PASSWORD:-healbo_local_only}" healbo-mysql \
+  mysql -uhealbo healbo < "$BACKUP_DIR/mysql.sql"
 
 printf 'Dropping MongoDB healbo database...\n'
 "${COMPOSE[@]}" exec -T healbo-mongo \
@@ -184,7 +185,7 @@ printf 'Starting the full Compose stack...\n'
 "${COMPOSE[@]}" up -d --build --wait --wait-timeout 300
 restore_started=false
 
-printf 'Running read-only foundation smoke test...\n'
-bash "$PROJECT_ROOT/infra/smoke-test.sh"
+printf 'Running read-only post-restore verification...\n'
+bash "$PROJECT_ROOT/infra/verify-restored-local.sh"
 
 printf 'Restore complete.\n'

@@ -105,7 +105,8 @@ class TriageControllerTest {
         TriageService emergencyService = new TriageService(new EmergencyRuleEngine(), assistant,
             mock(DepartmentRepository.class), mock(ConversationRepository.class),
             mock(TriageSessionRepository.class), new SensitiveDataSanitizer(),
-            mock(ModelCallLogger.class), mock(HandoffTicketService.class));
+            mock(ModelCallLogger.class), mock(HandoffTicketService.class),
+            mock(com.healbo.booking.EmergencyHoldService.class));
         MockMvc emergencyMvc = mvc(emergencyService);
 
         emergencyMvc.perform(post("/api/triage/evaluate")

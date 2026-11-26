@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.healbo.booking.AuditService;
 import com.healbo.common.ApiErrorWriter;
 import com.healbo.config.SecurityConfig;
 import com.healbo.hospital.Department;
@@ -54,6 +55,9 @@ class KnowledgeAdminControllerTest {
 
     @MockitoBean
     private CustomUserDetailsService userDetailsService;
+
+    @MockitoBean
+    private AuditService audit;
 
     @Test
     @WithMockUser(roles = "ADMIN")

@@ -24,6 +24,7 @@ interface Doctor {
   id: number
   name: string
   title: string | null
+  active: boolean
 }
 
 interface Schedule {
@@ -49,6 +50,7 @@ const doctors = ref<Doctor[]>([])
 const schedules = ref<Schedule[]>([])
 const loading = ref(false)
 const submitting = ref(false)
+const closingScheduleId = ref<number | null>(null)
 const errorMessage = ref('')
 const formRef = ref<FormInstance>()
 
@@ -134,7 +136,7 @@ function validateContext() {
 
 async function loadDoctors() {
   try {
-    doctors.value = await api<Doctor[]>('/doctors')
+    doctors.value = await api<Doctor[]>('/admin/doctors')
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '医生列表加载失败，请稍后重试'
   }
@@ -189,6 +191,21 @@ async function createSchedule() {
   }
 }
 
+async function closeSchedule(schedule: Schedule) {
+  closingScheduleId.value = schedule.id
+  errorMessage.value = ''
+  try {
+    const closed = await api<Schedule>(`/admin/schedules/${schedule.id}/close`, { method: 'POST' })
+    const index = schedules.value.findIndex((item) => item.id === closed.id)
+    if (index >= 0) schedules.value[index] = closed
+    ElMessage.success('排班已停诊，已有确认预约仍保留')
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '停诊失败，请稍后重试'
+  } finally {
+    closingScheduleId.value = null
+  }
+}
+
 onMounted(loadDoctors)
 </script>
 
@@ -198,7 +215,7 @@ onMounted(loadDoctors)
       <div>
         <p class="eyebrow">预约基础数据</p>
         <h1 id="schedules-title">排班管理</h1>
-        <p class="page-description">维护医生号源日期、时段、总名额和已占名额。</p>
+        <p class="page-description">维护医生号源日期、时段、总名额和已占名额。停诊后已有确认预约仍保留，但不能预览或新增预约。</p>
       </div>
       <el-button :loading="loading" @click="loadSchedules">刷新排班</el-button>
     </header>
@@ -236,7 +253,7 @@ onMounted(loadDoctors)
               :loading="loading && doctors.length === 0"
             >
               <el-option
-                v-for="doctor in doctors"
+                v-for="doctor in doctors.filter((item) => item.active)"
                 :key="doctor.id"
                 :label="`${doctor.name}${doctor.title ? ` · ${doctor.title}` : ''}`"
                 :value="doctor.id"
@@ -326,6 +343,18 @@ onMounted(loadDoctors)
         <el-table-column label="状态" width="100">
           <template #default="{ row }">
             <el-tag :type="statusType(row.status)">{{ statusLabel(row.status) }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="110">
+          <template #default="{ row }">
+            <el-button
+              v-if="row.status !== 'CLOSED'"
+              size="small"
+              :loading="closingScheduleId === row.id"
+              @click="closeSchedule(row as Schedule)"
+            >
+              停诊
+            </el-button>
           </template>
         </el-table-column>
       </el-table>

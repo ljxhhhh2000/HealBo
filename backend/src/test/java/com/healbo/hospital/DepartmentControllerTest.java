@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.healbo.booking.AuditService;
 import com.healbo.common.ApiErrorWriter;
 import com.healbo.config.SecurityConfig;
 import com.healbo.identity.CustomUserDetailsService;
@@ -45,6 +46,9 @@ class DepartmentControllerTest {
 
     @MockitoBean
     private DoctorRepository doctors;
+
+    @MockitoBean
+    private AuditService auditService;
 
     @MockitoBean
     private CustomUserDetailsService userDetailsService;

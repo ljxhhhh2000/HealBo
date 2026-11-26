@@ -17,6 +17,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.healbo.booking.AuditDetails;
+import com.healbo.booking.AuditService;
 import com.healbo.common.ApiErrorWriter;
 import com.healbo.config.SecurityConfig;
 import java.time.Instant;
@@ -71,6 +73,9 @@ class AdminUserControllerTest {
 
     @MockitoBean
     private PasswordEncoder passwordEncoder;
+
+    @MockitoBean
+    private AuditService audit;
 
     @Test
     void anonymousAccountListIsUnauthorized() throws Exception {
@@ -286,6 +291,9 @@ class AdminUserControllerTest {
 
         assertThat(user.isEnabled()).isFalse();
         verify(users).save(user);
+        verify(audit).currentSuccess(org.mockito.ArgumentMatchers.eq("ACCOUNT_DISABLE"),
+            org.mockito.ArgumentMatchers.eq("ACCOUNT"), org.mockito.ArgumentMatchers.eq("u1"),
+            any(AuditDetails.class));
         assertThat(result.getResponse().getContentAsString())
             .doesNotContain("password", ENCODED_PASSWORD);
     }

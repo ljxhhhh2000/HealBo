@@ -2,7 +2,9 @@ package com.healbo.booking;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -32,7 +34,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 
 class AppointmentToolsTest {
     private final AppointmentService service = mock(AppointmentService.class);
-    private final AppointmentTools tools = new AppointmentTools(service);
+    private final AuditService audit = mock(AuditService.class);
+    private final AppointmentTools tools = new AppointmentTools(service, audit);
     private final ScheduleView schedule = new ScheduleView(
         7L, 3L, LocalDate.of(2026, 11, 27), LocalTime.of(9, 0), LocalTime.of(9, 30),
         2, 0, ScheduleStatus.OPEN);
@@ -112,6 +115,7 @@ class AppointmentToolsTest {
         ));
         assertThat(draftJson).isEqualTo(expectedJson);
         verify(service).preview("patient-1", 7L);
+        verify(audit).currentSuccess(eq("TOOL_CALL"), eq("SCHEDULE"), eq("7"), any(AuditDetails.class));
     }
 
     @Test

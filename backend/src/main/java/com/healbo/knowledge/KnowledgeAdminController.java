@@ -1,5 +1,7 @@
 package com.healbo.knowledge;
 
+import com.healbo.booking.AuditDetails;
+import com.healbo.booking.AuditService;
 import com.healbo.common.ApiError;
 import com.healbo.common.ApiErrorWriter;
 import com.healbo.hospital.DepartmentRepository;
@@ -36,17 +38,20 @@ public class KnowledgeAdminController {
     private final DepartmentRepository departments;
     private final KnowledgeIndexService indexService;
     private final ApiErrorWriter errorWriter;
+    private final AuditService audit;
 
     public KnowledgeAdminController(
         KnowledgeDocumentRepository documents,
         DepartmentRepository departments,
         KnowledgeIndexService indexService,
-        ApiErrorWriter errorWriter
+        ApiErrorWriter errorWriter,
+        AuditService audit
     ) {
         this.documents = documents;
         this.departments = departments;
         this.indexService = indexService;
         this.errorWriter = errorWriter;
+        this.audit = audit;
     }
 
     @GetMapping
@@ -113,12 +118,34 @@ public class KnowledgeAdminController {
 
     @PostMapping("/{id}/approve")
     public KnowledgeView approve(@PathVariable Long id) {
-        return indexService.approveAndIndex(id);
+        try {
+            KnowledgeView view = indexService.approveAndIndex(id);
+            audit.currentSuccess("KNOWLEDGE_APPROVE", "KNOWLEDGE", String.valueOf(id),
+                new AuditDetails(null, "healbo-embedding-v1", Integer.toString(view.version()),
+                    null, null, "approveAndIndex", "APPROVED", null, null, null, null));
+            return view;
+        } catch (RuntimeException exception) {
+            audit.currentFailure("KNOWLEDGE_APPROVE", "KNOWLEDGE", String.valueOf(id),
+                new AuditDetails(null, "healbo-embedding-v1", null, null, null,
+                    "approveAndIndex", "FAILURE", null, null, null, null));
+            throw exception;
+        }
     }
 
     @PostMapping("/{id}/archive")
     public KnowledgeView archive(@PathVariable Long id) {
-        return indexService.archive(id);
+        try {
+            KnowledgeView view = indexService.archive(id);
+            audit.currentSuccess("KNOWLEDGE_ARCHIVE", "KNOWLEDGE", String.valueOf(id),
+                new AuditDetails(null, null, Integer.toString(view.version()), null, null,
+                    "archive", "ARCHIVED", null, null, null, null));
+            return view;
+        } catch (RuntimeException exception) {
+            audit.currentFailure("KNOWLEDGE_ARCHIVE", "KNOWLEDGE", String.valueOf(id),
+                new AuditDetails(null, null, null, null, null, "archive", "FAILURE",
+                    null, null, null, null));
+            throw exception;
+        }
     }
 
     private String decodeUtf8(byte[] bytes) throws IOException {

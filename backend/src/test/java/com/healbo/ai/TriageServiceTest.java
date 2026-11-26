@@ -9,7 +9,9 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -20,6 +22,10 @@ import com.healbo.conversation.TriageSessionDocument;
 import com.healbo.conversation.TriageSessionRepository;
 import com.healbo.hospital.Department;
 import com.healbo.hospital.DepartmentRepository;
+import com.healbo.booking.BookingSafetyService;
+import com.healbo.booking.EmergencyHold;
+import com.healbo.booking.EmergencyHoldRepository;
+import com.healbo.booking.EmergencyHoldService;
 import com.healbo.support.HandoffTicketService;
 import java.time.Instant;
 import java.util.List;
@@ -51,6 +57,7 @@ class TriageServiceTest {
     private final TriageSessionRepository sessions = mock(TriageSessionRepository.class);
     private final ModelCallLogger modelLogger = mock(ModelCallLogger.class);
     private final HandoffTicketService handoffTickets = mock(HandoffTicketService.class);
+    private final EmergencyHoldService holds = mock(EmergencyHoldService.class);
 
     @AfterEach
     void clearTrace() {
@@ -285,6 +292,100 @@ class TriageServiceTest {
         assertThat(saved.getRuleVersion()).isEqualTo("1.1");
         assertThat(saved.getModelName()).isEqualTo("not-called");
         assertThat(saved.getCreatedAt()).isBetween(before, Instant.now());
+    }
+
+    @Test
+    void deterministicEmergencyRecordsDurableHoldBeforeBestEffortMongoWrite() {
+        TriageService service = service(new EmergencyRuleEngine(), mock(TriageAssistant.class),
+            new SensitiveDataSanitizer());
+
+        service.evaluate("严重胸痛", null, PATIENT_ID);
+
+        var order = inOrder(holds, sessions);
+        order.verify(holds).recordEmergency(PATIENT_ID, "DETERMINISTIC_RULE");
+        order.verify(sessions).save(any(TriageSessionDocument.class));
+    }
+
+    @Test
+    void modelEmergencyRecordsDurableHoldBeforeBestEffortMongoWrite() {
+        TriageAssistant assistant = resultAssistant(result(List.of(), "EMERGENCY", 0.9, true));
+        TriageService service = service(new EmergencyRuleEngine(), assistant, new SensitiveDataSanitizer());
+
+        service.evaluate("咳嗽两天", null, PATIENT_ID);
+
+        var order = inOrder(holds, sessions);
+        order.verify(holds).recordEmergency(PATIENT_ID, "MODEL_FLAG");
+        order.verify(sessions).save(any(TriageSessionDocument.class));
+    }
+
+    @Test
+    void mongoOutageAndRecoveryCannotBypassDurableEmergencyHold() {
+        EmergencyHoldRepository holdRepository = mock(EmergencyHoldRepository.class);
+        AtomicReference<EmergencyHold> storedHold = new AtomicReference<>();
+        when(holdRepository.save(any(EmergencyHold.class))).thenAnswer(invocation -> {
+            EmergencyHold hold = invocation.getArgument(0);
+            storedHold.set(hold);
+            return hold;
+        });
+        when(holdRepository.findByPatientId(PATIENT_ID))
+            .thenAnswer(invocation -> Optional.ofNullable(storedHold.get()));
+        when(holdRepository.clearIfEarlier(eq(PATIENT_ID), any(), any()))
+            .thenAnswer(invocation -> {
+                storedHold.get().clear(Instant.now());
+                return 1;
+            });
+        EmergencyHoldService durableHolds = new EmergencyHoldService(holdRepository);
+        TriageAssistant assistant = resultAssistant(result(List.of(1L), "ROUTINE", 0.9, false));
+        stubDepartment(1L, "呼吸内科");
+        TriageService service = service(new EmergencyRuleEngine(), assistant, new SensitiveDataSanitizer(),
+            durableHolds);
+        BookingSafetyService safety = new BookingSafetyService(durableHolds, sessions);
+        when(sessions.save(any(TriageSessionDocument.class)))
+            .thenThrow(new IllegalStateException("Mongo unavailable"));
+        when(sessions.findByPatientIdOrderByCreatedAtDesc(PATIENT_ID)).thenReturn(List.of());
+
+        assertThat(service.evaluate("严重胸痛", null, PATIENT_ID).result().requiresEmergencyCare()).isTrue();
+        assertThat(safety.isEmergencyBlocked(PATIENT_ID)).isTrue();
+
+        when(sessions.save(any(TriageSessionDocument.class)))
+            .thenAnswer(invocation -> invocation.getArgument(0));
+        assertThat(service.evaluate("轻微咳嗽两天", null, PATIENT_ID).result().requiresEmergencyCare()).isFalse();
+
+        assertThat(storedHold.get().getState()).isEqualTo(com.healbo.booking.EmergencyHoldState.CLEARED);
+        assertThat(safety.isEmergencyBlocked(PATIENT_ID)).isFalse();
+    }
+
+    @Test
+    void confidentSafeTriageWithoutStaffHelpClearsEarlierHold() {
+        TriageAssistant assistant = resultAssistant(result(List.of(1L), "ROUTINE", 0.55, false));
+        stubDepartment(1L, "呼吸内科");
+        TriageService service = service(new EmergencyRuleEngine(), assistant, new SensitiveDataSanitizer());
+
+        service.evaluate("轻微咳嗽两天", null, PATIENT_ID);
+
+        verify(holds).clearAfterSafeTriage(org.mockito.ArgumentMatchers.eq(PATIENT_ID), any(Instant.class));
+    }
+
+    @Test
+    void lowConfidenceTriageDoesNotClearHold() {
+        TriageAssistant assistant = resultAssistant(result(List.of(1L), "ROUTINE", 0.54, false));
+        stubDepartment(1L, "呼吸内科");
+        TriageService service = service(new EmergencyRuleEngine(), assistant, new SensitiveDataSanitizer());
+
+        service.evaluate("轻微咳嗽两天", null, PATIENT_ID);
+
+        verify(holds, never()).clearAfterSafeTriage(any(), any());
+    }
+
+    @Test
+    void staffHelpTriageDoesNotClearHoldEvenWithConfidentDepartment() {
+        TriageAssistant assistant = resultAssistant(result(List.of(1L), "ROUTINE", 0.9, false));
+        stubDepartment(1L, "呼吸内科");
+        TriageService service = service(new EmergencyRuleEngine(), assistant, new SensitiveDataSanitizer());
+
+        service.evaluate("轻微咳嗽，请帮我联系人工", null, PATIENT_ID);
+
+        verify(holds, never()).clearAfterSafeTriage(any(), any());
     }
 
     @Test
@@ -718,8 +819,19 @@ class TriageServiceTest {
     ) {
         when(conversations.findById(anyString())).thenAnswer(invocation ->
             Optional.of(conversation(PATIENT_ID)));
+        return service(rules, assistant, sanitizer, holds);
+    }
+
+    private TriageService service(
+            EmergencyRuleEngine rules,
+            TriageAssistant assistant,
+            SensitiveDataSanitizer sanitizer,
+            EmergencyHoldService emergencyHolds
+    ) {
+        when(conversations.findById(anyString())).thenAnswer(invocation ->
+            Optional.of(conversation(PATIENT_ID)));
         return new TriageService(rules, assistant, departments, conversations, sessions, sanitizer,
-            modelLogger, handoffTickets);
+            modelLogger, handoffTickets, emergencyHolds);
     }
 
     private static ConversationDocument conversation(String patientId) {

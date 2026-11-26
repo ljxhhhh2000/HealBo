@@ -287,10 +287,27 @@ login() {
   require_contains "$label login" "\"username\":\"$username\""
 }
 
+check_milvus_health() {
+  local attempt response
+  for ((attempt = 1; attempt <= MAX_ATTEMPTS; attempt++)); do
+    if response="$(docker compose -f "$SCRIPT_DIR/docker-compose.yml" exec -T healbo-mock-model \
+      node -e "fetch('http://healbo-milvus:9091/healthz').then(async r=>{if(!r.ok)process.exit(1);process.stdout.write(await r.text())}).catch(()=>process.exit(1))")" \
+      && [[ "$response" == 'OK' ]]; then
+      printf 'Milvus internal health -> PASS (attempt %d/%d)\n' "$attempt" "$MAX_ATTEMPTS"
+      return 0
+    fi
+    if ((attempt < MAX_ATTEMPTS)); then
+      sleep "$RETRY_DELAY_SECONDS"
+    fi
+  done
+  printf 'Milvus internal health -> FAIL after %d attempts\n' "$MAX_ATTEMPTS" >&2
+  return 1
+}
+
 check_endpoint 'API health' 'http://localhost:8080/actuator/health' '"status":"UP"'
 check_endpoint 'Web' "$BASE_URL/"
 check_endpoint 'Proxied API health' "$BASE_URL/api/actuator/health" '"status":"UP"'
-check_endpoint 'Milvus health' 'http://localhost:9091/healthz' 'OK'
+check_milvus_health
 
 PATIENT_COOKIES="$TMP_DIR/patient.cookies"
 ADMIN_COOKIES="$TMP_DIR/admin.cookies"
@@ -354,9 +371,10 @@ request 'Patient create conversation' 201 POST "$BASE_URL/api/chat/sessions" \
 CONVERSATION_ID="$(json_string_field id)"
 
 # Send non-ASCII JSON from UTF-8 files so Windows curl does not transcode argv.
-printf '%s' '{"content":"医院门诊挂号时间是什么？"}' > "$TMP_DIR/hospital-question.json"
-printf '%s' '{"content":"我的手机号是13900000000，身份证号是110101199001010000，想了解医院门诊挂号时间。"}' \
+printf '%s' '{"content":"医院门诊挂号时间为工作日 9:00 至 17:00吗？"}' > "$TMP_DIR/hospital-question.json"
+printf '%s' '{"content":"我的手机号是13900000000，身份证号是110101199001010000，医院门诊挂号时间为工作日 9:00 至 17:00吗？"}' \
   > "$TMP_DIR/sensitive-question.json"
+printf '%s' '{"content":"医保异地报销最新政策是什么"}' > "$TMP_DIR/unknown-policy-question.json"
 printf '%s' '{"symptoms":"咳嗽两天，手机号是13800138000，身份证号是11010119900101000X。"}' \
   > "$TMP_DIR/routine-triage.json"
 printf '%s' "{\"symptoms\":\"胸痛并且呼吸困难\",\"conversationId\":\"$CONVERSATION_ID\"}" \
@@ -368,6 +386,16 @@ request 'Patient hospital question with citation' 200 POST \
 require_contains 'Patient hospital question with citation' '[1]'
 require_contains 'Patient hospital question with citation' '"sources":[{'
 require_contains 'Patient hospital question with citation' 'synthetic smoke knowledge'
+
+mock_stats
+CHAT_COUNT_BEFORE_UNKNOWN_POLICY="$(json_number_field chatCompletionCount)"
+request 'Patient unknown policy question refuses without context' 200 POST \
+  "$BASE_URL/api/chat/sessions/$CONVERSATION_ID/messages" "$PATIENT_COOKIES" \
+  "@$TMP_DIR/unknown-policy-question.json" "$PATIENT_CSRF_TOKEN"
+require_contains 'Patient unknown policy question refuses without context' '没有找到可靠资料'
+require_contains 'Patient unknown policy question refuses without context' '"sources":[]'
+require_stat_equals 'Unknown policy question makes no chat completion call' chatCompletionCount \
+  "$CHAT_COUNT_BEFORE_UNKNOWN_POLICY"
 
 mock_stats
 CHAT_COUNT_BEFORE_SENSITIVE="$(json_number_field chatCompletionCount)"
@@ -500,22 +528,26 @@ request 'Patient schedule after cancellation releases capacity' 200 GET \
   "$PATIENT_COOKIES"
 require_schedule_booked_count 'Cancellation releases exactly one slot' "$BOOKING_SCHEDULE_ID" 0
 
+mock_stats
+CHAT_COUNT_BEFORE_EMERGENCY="$(json_number_field chatCompletionCount)"
+request 'Patient B emergency symptom triage' 200 POST "$BASE_URL/api/triage/evaluate" \
+  "$OTHER_PATIENT_COOKIES" "@$TMP_DIR/emergency-triage.json" "$OTHER_PATIENT_CSRF_TOKEN"
+require_contains 'Patient B emergency symptom triage' '"requiresEmergencyCare":true'
+require_contains 'Patient B emergency symptom triage' '"urgency":"EMERGENCY"'
+require_contains 'Patient B emergency symptom triage' '120'
+require_contains 'Patient B emergency symptom triage' '不要继续自助挂号'
+require_stat_equals 'Mock emergency triage makes no chat completion call' chatCompletionCount \
+  "$CHAT_COUNT_BEFORE_EMERGENCY"
+request 'Patient B emergency hold blocks new booking preview' 409 POST \
+  "$BASE_URL/api/appointments/preview?scheduleId=$BOOKING_SCHEDULE_ID" \
+  "$OTHER_PATIENT_COOKIES" '' "$OTHER_PATIENT_CSRF_TOKEN"
+require_contains 'Patient B emergency hold blocks new booking preview' '"code":"EMERGENCY_CARE_REQUIRED"'
+
 request 'Admin synthetic patient B disable' 200 POST \
   "$BASE_URL/api/admin/accounts/$SYNTHETIC_PATIENT_ID/disable" \
   "$ADMIN_COOKIES" '' "$ADMIN_CSRF_TOKEN"
 require_contains 'Admin synthetic patient B disable' '"enabled":false'
 SYNTHETIC_PATIENT_DISABLED=1
-
-mock_stats
-CHAT_COUNT_BEFORE_EMERGENCY="$(json_number_field chatCompletionCount)"
-request 'Patient emergency symptom triage' 200 POST "$BASE_URL/api/triage/evaluate" \
-  "$PATIENT_COOKIES" "@$TMP_DIR/emergency-triage.json" "$PATIENT_CSRF_TOKEN"
-require_contains 'Patient emergency symptom triage' '"requiresEmergencyCare":true'
-require_contains 'Patient emergency symptom triage' '"urgency":"EMERGENCY"'
-require_contains 'Patient emergency symptom triage' '120'
-require_contains 'Patient emergency symptom triage' '不要继续自助挂号'
-require_stat_equals 'Mock emergency triage makes no chat completion call' chatCompletionCount \
-  "$CHAT_COUNT_BEFORE_EMERGENCY"
 
 request 'Patient denied admin account API' 403 GET \
   "$BASE_URL/api/admin/accounts" "$PATIENT_COOKIES"
@@ -543,5 +575,14 @@ require_contains 'Patient denied knowledge upload' '"code":"FORBIDDEN"'
 request 'Admin account list' 200 GET "$BASE_URL/api/admin/accounts" "$ADMIN_COOKIES"
 require_contains 'Admin account list' '"username":"patient01"'
 require_contains 'Admin account list' '"username":"admin01"'
+
+request 'Admin audit records booking success' 200 GET \
+  "$BASE_URL/api/admin/audit?action=APPOINTMENT_CREATE" "$ADMIN_COOKIES"
+require_contains 'Admin audit records booking success' '"action":"APPOINTMENT_CREATE"'
+require_contains 'Admin audit records booking success' '"result":"SUCCESS"'
+if [[ "$RESPONSE_BODY" == *13900000000* || "$RESPONSE_BODY" == *110101199001010000* ]]; then
+  printf 'Admin audit records booking success -> FAIL (direct identifier in response)\n' >&2
+  exit 1
+fi
 
 printf 'Foundation, AI, and booking full-stack smoke test -> PASS\n'

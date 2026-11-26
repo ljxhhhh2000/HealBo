@@ -1,5 +1,7 @@
 package com.healbo.identity;
 
+import com.healbo.booking.AuditDetails;
+import com.healbo.booking.AuditService;
 import com.healbo.common.ApiError;
 import com.healbo.common.ApiErrorWriter;
 import jakarta.servlet.http.HttpServletRequest;
@@ -28,15 +30,18 @@ public class AdminUserController {
     private final UserRepository users;
     private final PasswordEncoder passwordEncoder;
     private final ApiErrorWriter errorWriter;
+    private final AuditService audit;
 
     public AdminUserController(
             UserRepository users,
             PasswordEncoder passwordEncoder,
-            ApiErrorWriter errorWriter
+            ApiErrorWriter errorWriter,
+            AuditService audit
     ) {
         this.users = users;
         this.passwordEncoder = passwordEncoder;
         this.errorWriter = errorWriter;
+        this.audit = audit;
     }
 
     public record CreateAccountRequest(
@@ -92,10 +97,22 @@ public class AdminUserController {
 
     @PostMapping("/{id}/disable")
     public AdminUserView disableAccount(@PathVariable String id) {
-        UserDocument user = users.findById(id)
-            .orElseThrow(() -> new NoSuchElementException("User not found"));
-        user.disable();
-        return AdminUserView.from(users.save(user));
+        try {
+            UserDocument user = users.findById(id)
+                .orElseThrow(() -> new NoSuchElementException("User not found"));
+            user.disable();
+            AdminUserView view = AdminUserView.from(users.save(user));
+            audit.currentSuccess("ACCOUNT_DISABLE", "ACCOUNT", id,
+                new AuditDetails(null, null, null, null, null, null, "DISABLED",
+                    null, null, null, null));
+            return view;
+        } catch (RuntimeException exception) {
+            audit.currentFailure("ACCOUNT_DISABLE", "ACCOUNT", id,
+                new AuditDetails(null, null, null, null, null, null,
+                    exception instanceof NoSuchElementException ? "NOT_FOUND" : "FAILURE",
+                    null, null, null, null));
+            throw exception;
+        }
     }
 
     private ResponseEntity<ApiError> duplicateResponse(HttpServletRequest request) {

@@ -63,7 +63,7 @@ class AiServicesFactoryTest {
         assertThat(request.messages().stream().filter(SystemMessage.class::isInstance)
             .map(SystemMessage.class::cast).map(SystemMessage::text).toList())
             .singleElement().satisfies(prompt -> {
-                assertThat(prompt).startsWith("你是 Healbo 医疗就医助手。只依据检索资料回答，不做诊断、处方或个体化检查建议。"
+                assertThat(prompt).startsWith("你是 Healbo 医疗就医助手。只依据检索资料回答，不做诊断、处方、个体化检查、治疗或自我护理建议。"
                     + "资料不足时明确说明。使用简体中文。");
                 assertThat(prompt).contains("没有找到可靠资料", "来源编号");
             });

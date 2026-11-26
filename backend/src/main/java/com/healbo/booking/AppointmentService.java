@@ -3,6 +3,8 @@ package com.healbo.booking;
 import com.healbo.common.ApiErrorCoded;
 import com.healbo.common.HashUtils;
 import com.healbo.common.JsonUtils;
+import com.healbo.hospital.DepartmentRepository;
+import com.healbo.hospital.DoctorRepository;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -24,8 +26,10 @@ public class AppointmentService {
     private final DoctorScheduleRepository doctorScheduleRepository;
     private final AppointmentRepository appointmentRepository;
     private final IdempotencyRepository idempotencyRepository;
-    private final AuditLogRepository auditLogRepository;
+    private final AuditService audit;
     private final BookingSafetyService bookingSafetyService;
+    private final DoctorRepository doctors;
+    private final DepartmentRepository departments;
     private final Clock clock;
 
     public AppointmentService(
@@ -33,21 +37,41 @@ public class AppointmentService {
             DoctorScheduleRepository doctorScheduleRepository,
             AppointmentRepository appointmentRepository,
             IdempotencyRepository idempotencyRepository,
-            AuditLogRepository auditLogRepository,
+            AuditService audit,
             BookingSafetyService bookingSafetyService,
+            DoctorRepository doctors,
+            DepartmentRepository departments,
             Clock clock
     ) {
         this.previewTokenService = previewTokenService;
         this.doctorScheduleRepository = doctorScheduleRepository;
         this.appointmentRepository = appointmentRepository;
         this.idempotencyRepository = idempotencyRepository;
-        this.auditLogRepository = auditLogRepository;
+        this.audit = audit;
         this.bookingSafetyService = bookingSafetyService;
+        this.doctors = doctors;
+        this.departments = departments;
         this.clock = Objects.requireNonNull(clock, "clock");
     }
 
     @Transactional
     public AppointmentView create(
+            String patientId,
+            String previewToken,
+            String idempotencyKey,
+            String traceId
+    ) {
+        try {
+            return createBooked(patientId, previewToken, idempotencyKey, traceId);
+        } catch (RuntimeException exception) {
+            audit.failureAfterRollbackWithTrace(traceId, patientId, "APPOINTMENT_CREATE", "APPOINTMENT", "pending",
+                new AuditDetails(null, null, null, null, null, null,
+                    failureCode(exception), null, null, null, null));
+            throw exception;
+        }
+    }
+
+    private AppointmentView createBooked(
             String patientId,
             String previewToken,
             String idempotencyKey,
@@ -100,6 +124,7 @@ public class AppointmentService {
         if (!schedule.isBookable(LocalDateTime.now(clock))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "号源已满或排班不可预约");
         }
+        validateProviderActive(schedule);
 
         String activeKey = patientId + ":" + schedule.getId();
         if (appointmentRepository.findByActiveBookingKey(activeKey).isPresent()) {
@@ -114,9 +139,10 @@ public class AppointmentService {
         AppointmentView view = AppointmentView.from(appointment, schedule, clock.getZone());
         record.complete(appointment.getId(), JsonUtils.write(view));
         idempotencyRepository.save(record);
-        auditLogRepository.save(AuditLog.success(
-            traceId, patientId, "APPOINTMENT_CREATE", "APPOINTMENT",
-            appointment.getId().toString(), view));
+        audit.successWithTrace(traceId, patientId, "APPOINTMENT_CREATE", "APPOINTMENT",
+            appointment.getId().toString(),
+            new AuditDetails(null, null, null, null, null, null,
+                "CONFIRMED", null, null, null, schedule.getId()));
         return view;
     }
 
@@ -156,6 +182,7 @@ public class AppointmentService {
         if (!schedule.isBookable(LocalDateTime.now(clock))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "号源已满或排班不可预约");
         }
+        validateProviderActive(schedule);
 
         String token = previewTokenService.issue(patientId, schedule.getId());
         PreviewTokenPayload payload = previewTokenService.parse(token);
@@ -183,6 +210,22 @@ public class AppointmentService {
             .filter(schedule -> schedule.isBookable(now))
             .map(ScheduleView::from)
             .toList();
+    }
+
+    private static String failureCode(RuntimeException exception) {
+        if (exception instanceof ResponseStatusException status
+                && status.getStatusCode().is4xxClientError()) {
+            return "HTTP_" + status.getStatusCode().value();
+        }
+        return exception.getClass().getSimpleName().toUpperCase(java.util.Locale.ROOT);
+    }
+
+    private void validateProviderActive(DoctorSchedule schedule) {
+        var doctor = doctors.findById(schedule.getDoctorId()).filter(provider -> provider.isActive());
+        var department = doctor.flatMap(provider -> departments.findByIdAndActiveTrue(provider.getDepartmentId()));
+        if (doctor.isEmpty() || department.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "医生或科室已停用，无法预约");
+        }
     }
 
     public static class EmergencyCareRequiredException extends ResponseStatusException

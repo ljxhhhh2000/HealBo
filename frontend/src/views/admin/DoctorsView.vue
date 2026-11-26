@@ -20,6 +20,7 @@ import { api } from '../../api/http'
 interface Department {
   id: number
   name: string
+  active: boolean
 }
 
 interface Doctor {
@@ -42,6 +43,7 @@ const departments = ref<Department[]>([])
 const doctors = ref<Doctor[]>([])
 const loading = ref(false)
 const submitting = ref(false)
+const deactivatingId = ref<number | null>(null)
 const errorMessage = ref('')
 const formRef = ref<FormInstance>()
 const form = reactive<CreateDoctorRequest>({
@@ -67,8 +69,8 @@ async function loadData() {
   errorMessage.value = ''
   try {
     const [departmentList, doctorList] = await Promise.all([
-      api<Department[]>('/departments'),
-      api<Doctor[]>('/doctors')
+      api<Department[]>('/admin/departments'),
+      api<Doctor[]>('/admin/doctors')
     ])
     departments.value = departmentList
     doctors.value = doctorList
@@ -104,6 +106,21 @@ async function createDoctor() {
   }
 }
 
+async function deactivateDoctor(doctor: Doctor) {
+  deactivatingId.value = doctor.id
+  errorMessage.value = ''
+  try {
+    const updated = await api<Doctor>(`/admin/doctors/${doctor.id}/deactivate`, { method: 'POST' })
+    const index = doctors.value.findIndex((item) => item.id === updated.id)
+    if (index >= 0) doctors.value[index] = updated
+    ElMessage.success('医生已停用，已有确认预约仍保留')
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '医生停用失败，请稍后重试'
+  } finally {
+    deactivatingId.value = null
+  }
+}
+
 onMounted(loadData)
 </script>
 
@@ -113,7 +130,7 @@ onMounted(loadData)
       <div>
         <p class="eyebrow">医院基础数据</p>
         <h1 id="doctors-title">医生管理</h1>
-        <p class="page-description">维护医生的科室归属、职称和专长信息。</p>
+        <p class="page-description">维护医生的科室归属、职称和专长信息。停用后不能新增预约，已有确认预约仍保留。</p>
       </div>
       <el-button :loading="loading" @click="loadData">刷新列表</el-button>
     </header>
@@ -148,7 +165,7 @@ onMounted(loadData)
               placeholder="请选择所属科室"
             >
               <el-option
-                v-for="department in departments"
+                v-for="department in departments.filter((item) => item.active)"
                 :key="department.id"
                 :label="department.name"
                 :value="department.id"
@@ -180,7 +197,7 @@ onMounted(loadData)
       <template #header>
         <div class="card-heading">
           <strong>医生列表</strong>
-          <span>共 {{ doctors.length }} 名启用医生</span>
+          <span>共 {{ doctors.length }} 名医生</span>
         </div>
       </template>
       <el-table v-loading="loading" :data="doctors" empty-text="暂无启用医生" stripe>
@@ -196,6 +213,18 @@ onMounted(loadData)
             <el-tag :type="row.active ? 'success' : 'info'">
               {{ row.active ? '启用' : '停用' }}
             </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="110">
+          <template #default="{ row }">
+            <el-button
+              v-if="row.active"
+              size="small"
+              :loading="deactivatingId === row.id"
+              @click="deactivateDoctor(row as Doctor)"
+            >
+              停用
+            </el-button>
           </template>
         </el-table-column>
       </el-table>

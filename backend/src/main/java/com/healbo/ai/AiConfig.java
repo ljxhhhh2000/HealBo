@@ -1,5 +1,6 @@
 package com.healbo.ai;
 
+import com.healbo.knowledge.KnowledgeRetrievalProperties;
 import com.healbo.knowledge.MilvusKnowledgeStore;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.model.openai.OpenAiChatModel;
@@ -10,7 +11,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
 
 @Configuration
-@EnableConfigurationProperties(AiProperties.class)
+@EnableConfigurationProperties({AiProperties.class, KnowledgeRetrievalProperties.class})
 public class AiConfig {
     @Bean
     OpenAiChatModel chatModel(AiProperties properties) {

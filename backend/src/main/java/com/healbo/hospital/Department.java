@@ -33,4 +33,9 @@ public class Department {
     public String getName() { return name; }
     public String getDescription() { return description; }
     public boolean isActive() { return active; }
+
+    public void deactivate() {
+        this.active = false;
+        this.updatedAt = Instant.now();
+    }
 }

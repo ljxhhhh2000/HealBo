@@ -1,6 +1,7 @@
 package com.healbo.knowledge;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.healbo.ai.AiProperties;
 import com.healbo.ai.ModelCallLogger;
@@ -98,7 +99,8 @@ class KnowledgeDepartmentRetrievalIT {
         indexService.approveAndIndex(documentA.getId());
         indexService.approveAndIndex(documentB.getId());
         KnowledgeRetriever retriever = new KnowledgeRetriever(
-            new DeterministicEmbeddingModel(), store, chunks, documents, MODEL_LOGGER, AI_PROPERTIES);
+            new DeterministicEmbeddingModel(), store, chunks, documents, MODEL_LOGGER, AI_PROPERTIES,
+            new KnowledgeRetrievalProperties(0.65));
 
         List<TextSegment> filtered = retriever.retrieve("科室资料", departmentA.getId());
         assertThat(filtered).singleElement().satisfies(segment -> {
@@ -112,10 +114,94 @@ class KnowledgeDepartmentRetrievalIT {
             .containsExactlyInAnyOrder(vectorA, vectorB);
     }
 
+    @Test
+    void approvedSecondVersionSupersedesFirstAcrossRealMysqlAndMilvus() {
+        KnowledgeDocument first = saveDraft("版本规则", null, "第一版挂号规则");
+        KnowledgeDocument second = documents.save(new KnowledgeDocument(
+            "版本规则", first.getSourceName(), "第二版挂号规则", "integration-admin", 2));
+        collectionName = "task4_version_it_" + UUID.randomUUID().toString().replace("-", "");
+        store = new MilvusKnowledgeStore(MILVUS_HOST, MILVUS_PORT, collectionName, DIMENSION);
+        KnowledgeIndexService indexService = new KnowledgeIndexService(
+            documents, chunks, new DeterministicEmbeddingModel(), store, transactions,
+            MODEL_LOGGER, AI_PROPERTIES);
+        indexService.approveAndIndex(first.getId());
+        indexService.approveAndIndex(second.getId());
+        KnowledgeRetriever retriever = new KnowledgeRetriever(
+            new DeterministicEmbeddingModel(), store, chunks, documents, MODEL_LOGGER, AI_PROPERTIES,
+            new KnowledgeRetrievalProperties(0.65));
+
+        assertThat(documents.findById(first.getId())).hasValueSatisfying(saved ->
+            assertThat(saved.getStatus()).isEqualTo(KnowledgeStatus.ARCHIVED));
+        assertThat(retriever.retrieve("挂号规则", null)).singleElement()
+            .satisfies(segment -> assertThat(segment.text()).isEqualTo("第二版挂号规则"));
+    }
+
+    @Test
+    void failedSecondVersionIndexingKeepsFirstApprovedVersionRetrievable() {
+        KnowledgeDocument first = saveDraft("版本规则", null, "第一版挂号规则");
+        KnowledgeDocument second = documents.save(new KnowledgeDocument(
+            "版本规则", first.getSourceName(), "第二版挂号规则", "integration-admin", 2));
+        collectionName = "task4_version_failure_it_" + UUID.randomUUID().toString().replace("-", "");
+        store = new MilvusKnowledgeStore(MILVUS_HOST, MILVUS_PORT, collectionName, DIMENSION);
+        KnowledgeIndexService indexService = new KnowledgeIndexService(
+            documents, chunks, new DeterministicEmbeddingModel(), store, transactions,
+            MODEL_LOGGER, AI_PROPERTIES);
+        indexService.approveAndIndex(first.getId());
+        KnowledgeIndexService failingIndexService = new KnowledgeIndexService(
+            documents, chunks, new FailingSecondVersionEmbeddingModel(), store, transactions,
+            MODEL_LOGGER, AI_PROPERTIES);
+
+        assertThatThrownBy(() -> failingIndexService.approveAndIndex(second.getId()))
+            .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+
+        assertThat(documents.findById(first.getId())).hasValueSatisfying(saved ->
+            assertThat(saved.getStatus()).isEqualTo(KnowledgeStatus.APPROVED));
+        KnowledgeRetriever retriever = new KnowledgeRetriever(
+            new DeterministicEmbeddingModel(), store, chunks, documents, MODEL_LOGGER, AI_PROPERTIES,
+            new KnowledgeRetrievalProperties(0.65));
+        assertThat(retriever.retrieve("挂号规则", null)).singleElement()
+            .satisfies(segment -> assertThat(segment.text()).isEqualTo("第一版挂号规则"));
+    }
+
+    @Test
+    void unknownPolicyQuestionGetsNoContextFromRealMilvusWithApprovedIrrelevantDocument() {
+        KnowledgeDocument document = saveDraft("已审核门诊时间", null, "门诊开放至下午五点。");
+        collectionName = "task4_relevance_it_" + UUID.randomUUID().toString().replace("-", "");
+        store = new MilvusKnowledgeStore(MILVUS_HOST, MILVUS_PORT, collectionName, DIMENSION);
+        KnowledgeIndexService indexService = new KnowledgeIndexService(
+            documents, chunks, new DeterministicEmbeddingModel(), store, transactions,
+            MODEL_LOGGER, AI_PROPERTIES);
+        indexService.approveAndIndex(document.getId());
+        KnowledgeRetriever retriever = new KnowledgeRetriever(
+            new OrthogonalQueryEmbeddingModel(), store, chunks, documents, MODEL_LOGGER, AI_PROPERTIES,
+            new KnowledgeRetrievalProperties(0.65));
+
+        assertThat(retriever.retrieve("医保异地报销最新政策是什么", null)).isEmpty();
+    }
+
     private KnowledgeDocument saveDraft(String title, Long departmentId, String content) {
         KnowledgeDocument document = new KnowledgeDocument(
             title, title + ".md", content, "integration-admin", 1, departmentId);
         return documents.save(document);
+    }
+
+    private static final class FailingSecondVersionEmbeddingModel implements EmbeddingModel {
+        @Override
+        public Response<List<Embedding>> embedAll(List<TextSegment> textSegments) {
+            if (textSegments.stream().anyMatch(segment -> segment.text().contains("第二版"))) {
+                throw new IllegalStateException("forced second-version embedding failure");
+            }
+            return Response.from(textSegments.stream()
+                .map(segment -> Embedding.from(new float[] {1, 0, 0})).toList());
+        }
+    }
+
+    private static final class OrthogonalQueryEmbeddingModel implements EmbeddingModel {
+        @Override
+        public Response<List<Embedding>> embedAll(List<TextSegment> textSegments) {
+            return Response.from(textSegments.stream()
+                .map(segment -> Embedding.from(new float[] {0, 1, 0})).toList());
+        }
     }
 
     private static final class DeterministicEmbeddingModel implements EmbeddingModel {

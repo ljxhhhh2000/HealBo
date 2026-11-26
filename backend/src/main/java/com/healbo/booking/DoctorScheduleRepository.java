@@ -1,5 +1,6 @@
 package com.healbo.booking;
 
+import com.healbo.hospital.Department;
 import com.healbo.hospital.Doctor;
 import jakarta.persistence.LockModeType;
 import java.time.LocalDate;
@@ -21,8 +22,9 @@ public interface DoctorScheduleRepository extends JpaRepository<DoctorSchedule, 
     boolean existsByDoctorIdAndWorkDateAndStartTime(
         Long doctorId, LocalDate workDate, LocalTime startTime);
 
-    @Query("select s from DoctorSchedule s, Doctor d "
-        + "where d.id = s.doctorId and d.departmentId = :departmentId and d.active = true "
+    @Query("select s from DoctorSchedule s, Doctor d, Department dep "
+        + "where d.id = s.doctorId and d.departmentId = dep.id and dep.id = :departmentId "
+        + "and d.active = true and dep.active = true "
         + "and s.workDate = :workDate and s.status = com.healbo.booking.ScheduleStatus.OPEN "
         + "order by s.startTime asc")
     List<DoctorSchedule> findOpenByDepartmentAndWorkDate(

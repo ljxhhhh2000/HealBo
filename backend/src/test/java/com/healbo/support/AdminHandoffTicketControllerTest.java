@@ -1,5 +1,6 @@
 package com.healbo.support;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -9,6 +10,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.healbo.booking.AuditDetails;
+import com.healbo.booking.AuditService;
 import com.healbo.common.ApiErrorWriter;
 import com.healbo.common.GlobalExceptionHandler;
 import java.util.List;
@@ -24,6 +27,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 class AdminHandoffTicketControllerTest {
     private final HandoffTicketService tickets = mock(HandoffTicketService.class);
+    private final AuditService audit = mock(AuditService.class);
     private final MockMvc mvc = mvc();
 
     @BeforeEach
@@ -50,6 +54,9 @@ class AdminHandoffTicketControllerTest {
             .andExpect(jsonPath("$.status").value("RESOLVED"))
             .andExpect(jsonPath("$.resolvedAt").isNotEmpty());
         verify(tickets).resolve(7L);
+        verify(audit).currentSuccess(org.mockito.ArgumentMatchers.eq("HANDOFF_RESOLVE"),
+            org.mockito.ArgumentMatchers.eq("HANDOFF_TICKET"), org.mockito.ArgumentMatchers.eq("7"),
+            any(AuditDetails.class));
     }
 
     @Test
@@ -72,7 +79,7 @@ class AdminHandoffTicketControllerTest {
 
     private MockMvc mvc() {
         ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
-        return MockMvcBuilders.standaloneSetup(new AdminHandoffTicketController(tickets))
+        return MockMvcBuilders.standaloneSetup(new AdminHandoffTicketController(tickets, audit))
             .setControllerAdvice(new GlobalExceptionHandler(new ApiErrorWriter(objectMapper)))
             .build();
     }

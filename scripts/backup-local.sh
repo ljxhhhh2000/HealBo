@@ -76,8 +76,8 @@ printf 'Stopping API and Web writers...\n'
 "${COMPOSE[@]}" stop healbo-api healbo-web
 
 printf 'Backing up MySQL...\n'
-"${COMPOSE[@]}" exec -T healbo-mysql \
-  mysqldump -uhealbo -phealbo_local_only --no-tablespaces \
+"${COMPOSE[@]}" exec -T -e MYSQL_PWD="${MYSQL_PASSWORD:-healbo_local_only}" healbo-mysql \
+  mysqldump -uhealbo --no-tablespaces \
   --single-transaction --quick healbo > "$STAGING_DIR/mysql.sql"
 if ! grep -q '^-- Dump completed on' "$STAGING_DIR/mysql.sql"; then
   printf 'MySQL dump did not complete; refusing to publish the backup.\n' >&2

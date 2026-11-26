@@ -85,6 +85,9 @@ class ScheduleControllerTest {
     @MockitoBean
     private CustomUserDetailsService userDetailsService;
 
+    @MockitoBean
+    private AuditService audit;
+
     @MockitoSpyBean
     private Clock clock;
 
@@ -450,6 +453,47 @@ class ScheduleControllerTest {
                 .content(requestBody(7L, date, "09:00", "10:00", 4)))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.code").value("DUPLICATE_RESOURCE"));
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void adminClosesScheduleWithoutChangingBookedCount() throws Exception {
+        LocalDate date = LocalDate.now(clock).plusDays(1);
+        DoctorSchedule schedule = schedule(30L, 7L, date, LocalTime.of(9, 0), 3);
+        schedule.incrementBookedCount();
+        when(schedules.lockById(30L)).thenReturn(Optional.of(schedule));
+
+        mvc.perform(post("/api/admin/schedules/30/close").with(csrf()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.id").value(30))
+            .andExpect(jsonPath("$.status").value("CLOSED"))
+            .andExpect(jsonPath("$.bookedCount").value(1));
+
+        assertThat(schedule.getStatus()).isEqualTo(ScheduleStatus.CLOSED);
+        assertThat(schedule.getBookedCount()).isEqualTo(1);
+        verify(audit).currentSuccess(org.mockito.ArgumentMatchers.eq("SCHEDULE_CLOSE"),
+            org.mockito.ArgumentMatchers.eq("SCHEDULE"), org.mockito.ArgumentMatchers.eq("30"),
+            any(AuditDetails.class));
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void closingMissingScheduleReturnsNotFound() throws Exception {
+        when(schedules.lockById(404L)).thenReturn(Optional.empty());
+
+        mvc.perform(post("/api/admin/schedules/404/close").with(csrf()))
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    @Test
+    @WithMockUser(roles = "PATIENT")
+    void patientCannotCloseSchedule() throws Exception {
+        mvc.perform(post("/api/admin/schedules/30/close").with(csrf()))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+        verifyNoInteractions(schedules);
     }
 
     @Test

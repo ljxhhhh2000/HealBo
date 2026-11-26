@@ -23,6 +23,7 @@ import com.healbo.ai.GroundedAnswer;
 import com.healbo.ai.GroundedAnswerService;
 import com.healbo.ai.HospitalQueryTools;
 import com.healbo.ai.MedicalAssistant;
+import com.healbo.ai.MedicalAnswerSafetyPolicy;
 import com.healbo.ai.ModelCallLogger;
 import com.healbo.ai.ModelCallException;
 import com.healbo.ai.SensitiveDataSanitizer;
@@ -261,7 +262,8 @@ class ChatServiceTest {
         KnowledgeRetriever retriever = mock(KnowledgeRetriever.class);
         AiServicesFactory factory = mock(AiServicesFactory.class);
         MedicalAssistant assistant = mock(MedicalAssistant.class);
-        GroundedAnswerService groundedAnswers = new GroundedAnswerService(retriever, factory, modelLogger);
+        GroundedAnswerService groundedAnswers = new GroundedAnswerService(retriever, factory, modelLogger,
+            new MedicalAnswerSafetyPolicy());
         ChatService groundedChat = new ChatService(
             conversations, messages, groundedAnswers, hospitalTools, new SensitiveDataSanitizer(),
             rateLimiter, modelLogger, handoffTickets, appointmentTools

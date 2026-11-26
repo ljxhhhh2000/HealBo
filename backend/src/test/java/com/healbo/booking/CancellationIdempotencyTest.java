@@ -3,6 +3,7 @@ package com.healbo.booking;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -37,7 +38,7 @@ class CancellationIdempotencyTest {
     private final AppointmentRepository appointments = mock(AppointmentRepository.class);
     private final DoctorScheduleRepository schedules = mock(DoctorScheduleRepository.class);
     private final IdempotencyRepository idempotency = mock(IdempotencyRepository.class);
-    private final AuditLogRepository audit = mock(AuditLogRepository.class);
+    private final AuditService audit = mock(AuditService.class);
     private final CancellationService service = new CancellationService(
         appointments, schedules, idempotency, audit, CLOCK);
 
@@ -66,14 +67,8 @@ class CancellationIdempotencyTest {
         assertThat(record.getAppointmentId()).isEqualTo(42L);
         assertThat(JsonUtils.read(record.getResponseJson(), AppointmentView.class)).isEqualTo(view);
 
-        ArgumentCaptor<AuditLog> savedAudit = ArgumentCaptor.forClass(AuditLog.class);
-        verify(audit).save(savedAudit.capture());
-        assertThat(savedAudit.getValue().getAction()).isEqualTo("APPOINTMENT_CANCEL");
-        assertThat(savedAudit.getValue().getActorId()).isEqualTo("p1");
-        assertThat(savedAudit.getValue().getTargetId()).isEqualTo("42");
-        assertThat(savedAudit.getValue().getTraceId()).isEqualTo("trace-1");
-        assertThat(savedAudit.getValue().getResult()).isEqualTo("SUCCESS");
-        assertThat(savedAudit.getValue().getDetailJson()).doesNotContain("previewToken");
+        verify(audit).successWithTrace(eq("trace-1"), eq("p1"), eq("APPOINTMENT_CANCEL"), eq("APPOINTMENT"), eq("42"),
+            any(AuditDetails.class));
 
         var order = inOrder(idempotency, appointments, schedules, audit);
         order.verify(idempotency).insertIfAbsent("p1", "key-1", REQUEST_HASH);
@@ -82,7 +77,8 @@ class CancellationIdempotencyTest {
         order.verify(appointments).saveAndFlush(appointment);
         order.verify(schedules).saveAndFlush(schedule);
         order.verify(idempotency).save(record);
-        order.verify(audit).save(any(AuditLog.class));
+        order.verify(audit).successWithTrace(eq("trace-1"), eq("p1"), eq("APPOINTMENT_CANCEL"), eq("APPOINTMENT"), eq("42"),
+            any(AuditDetails.class));
     }
 
     @Test
@@ -114,7 +110,8 @@ class CancellationIdempotencyTest {
             .hasMessageContaining("幂等键内容不一致")
             .satisfies(error -> assertThat(((ResponseStatusException) error).getStatusCode())
                 .isEqualTo(HttpStatus.CONFLICT));
-        verifyNoInteractions(appointments, schedules, audit);
+        verifyNoInteractions(appointments, schedules);
+        verify(audit).failureAfterRollbackWithTrace(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -136,7 +133,8 @@ class CancellationIdempotencyTest {
         verify(schedules, never()).lockById(any());
         verify(schedules, never()).saveAndFlush(any());
         verify(appointments, never()).saveAndFlush(any());
-        verify(audit).save(any(AuditLog.class));
+        verify(audit).successWithTrace(eq("trace-2"), eq("p1"), eq("APPOINTMENT_CANCEL"), eq("APPOINTMENT"), eq("42"),
+            any(AuditDetails.class));
     }
 
     @ParameterizedTest
@@ -161,7 +159,7 @@ class CancellationIdempotencyTest {
         assertThat(schedule.getBookedCount()).isEqualTo(1);
         verify(appointments, never()).saveAndFlush(any());
         verify(schedules, never()).saveAndFlush(any());
-        verifyNoInteractions(audit);
+        verify(audit).failureAfterRollbackWithTrace(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -174,7 +172,8 @@ class CancellationIdempotencyTest {
             .hasMessageContaining("不存在")
             .satisfies(error -> assertThat(((ResponseStatusException) error).getStatusCode())
                 .isEqualTo(HttpStatus.NOT_FOUND));
-        verifyNoInteractions(schedules, audit);
+        verifyNoInteractions(schedules);
+        verify(audit).failureAfterRollbackWithTrace(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -192,7 +191,7 @@ class CancellationIdempotencyTest {
                 .isEqualTo(HttpStatus.NOT_FOUND));
         assertThat(appointment.getStatus()).isEqualTo(AppointmentStatus.CONFIRMED);
         verify(appointments, never()).saveAndFlush(any());
-        verifyNoInteractions(audit);
+        verify(audit).failureAfterRollbackWithTrace(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -204,7 +203,8 @@ class CancellationIdempotencyTest {
             .isInstanceOf(ResponseStatusException.class)
             .satisfies(error -> assertThat(((ResponseStatusException) error).getStatusCode())
                 .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
-        verifyNoInteractions(appointments, schedules, audit);
+        verifyNoInteractions(appointments, schedules);
+        verify(audit).failureAfterRollbackWithTrace(any(), any(), any(), any(), any(), any());
     }
 
     @Test

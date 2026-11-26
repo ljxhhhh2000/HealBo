@@ -3,6 +3,7 @@ package com.healbo.booking;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -14,6 +15,10 @@ import static org.mockito.Mockito.when;
 import com.healbo.common.ApiErrorCoded;
 import com.healbo.common.HashUtils;
 import com.healbo.common.JsonUtils;
+import com.healbo.hospital.Department;
+import com.healbo.hospital.DepartmentRepository;
+import com.healbo.hospital.Doctor;
+import com.healbo.hospital.DoctorRepository;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -39,10 +44,12 @@ class AppointmentServiceTest {
     private final DoctorScheduleRepository schedules = mock(DoctorScheduleRepository.class);
     private final AppointmentRepository appointments = mock(AppointmentRepository.class);
     private final IdempotencyRepository idempotency = mock(IdempotencyRepository.class);
-    private final AuditLogRepository audit = mock(AuditLogRepository.class);
+    private final AuditService audit = mock(AuditService.class);
     private final BookingSafetyService safety = mock(BookingSafetyService.class);
+    private final DoctorRepository doctors = mock(DoctorRepository.class);
+    private final DepartmentRepository departments = mock(DepartmentRepository.class);
     private final AppointmentService service = new AppointmentService(
-        tokens, schedules, appointments, idempotency, audit, safety, CLOCK);
+        tokens, schedules, appointments, idempotency, audit, safety, doctors, departments, CLOCK);
 
     @Test
     void rejectsFullScheduleWithoutWritingAppointment() {
@@ -59,7 +66,7 @@ class AppointmentServiceTest {
                 .isEqualTo(HttpStatus.CONFLICT));
         verify(appointments, never()).save(any());
         verify(schedules, never()).saveAndFlush(any());
-        verifyNoInteractions(audit);
+        verify(audit).failureAfterRollbackWithTrace(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -70,11 +77,13 @@ class AppointmentServiceTest {
 
         assertThatThrownBy(() -> service.create("p1", "token", "key-1", "trace-1"))
             .isInstanceOf(AccessDeniedException.class);
-        verifyNoInteractions(schedules, appointments, audit);
+        verifyNoInteractions(schedules, appointments);
+        verify(audit).failureAfterRollbackWithTrace(any(), any(), any(), any(), any(), any());
     }
 
     @Test
     void createsAppointmentAndCompletesIdempotencyAndAuditAtomically() {
+        stubActiveProviders();
         DoctorSchedule schedule = schedule();
         IdempotencyRecord record = stubProcessingRecord();
         when(tokens.parse("token")).thenReturn(PREVIEW);
@@ -106,11 +115,8 @@ class AppointmentServiceTest {
         ArgumentCaptor<Appointment> savedAppointment = ArgumentCaptor.forClass(Appointment.class);
         verify(appointments).saveAndFlush(savedAppointment.capture());
         assertThat(savedAppointment.getValue().getActiveBookingKey()).isEqualTo("p1:1");
-        ArgumentCaptor<AuditLog> savedAudit = ArgumentCaptor.forClass(AuditLog.class);
-        verify(audit).save(savedAudit.capture());
-        assertThat(savedAudit.getValue().getAction()).isEqualTo("APPOINTMENT_CREATE");
-        assertThat(savedAudit.getValue().getTraceId()).isEqualTo("trace-1");
-        assertThat(savedAudit.getValue().getResult()).isEqualTo("SUCCESS");
+        verify(audit).successWithTrace(eq("trace-1"), eq("p1"), eq("APPOINTMENT_CREATE"), eq("APPOINTMENT"), eq("42"),
+            any(AuditDetails.class));
 
         var order = inOrder(idempotency, safety, schedules, appointments, audit);
         order.verify(idempotency).findCompletedByUserIdAndIdempotencyKey("p1", "key-1");
@@ -123,7 +129,8 @@ class AppointmentServiceTest {
         order.verify(appointments).saveAndFlush(any(Appointment.class));
         order.verify(schedules).saveAndFlush(schedule);
         order.verify(idempotency).save(record);
-        order.verify(audit).save(any(AuditLog.class));
+        order.verify(audit).successWithTrace(eq("trace-1"), eq("p1"), eq("APPOINTMENT_CREATE"), eq("APPOINTMENT"), eq("42"),
+            any(AuditDetails.class));
     }
 
     @Test
@@ -160,7 +167,8 @@ class AppointmentServiceTest {
             .hasMessageContaining("幂等键内容不一致")
             .satisfies(error -> assertThat(((ResponseStatusException) error).getStatusCode())
                 .isEqualTo(HttpStatus.CONFLICT));
-        verifyNoInteractions(tokens, safety, schedules, appointments, audit);
+        verifyNoInteractions(tokens, safety, schedules, appointments);
+        verify(audit).failureAfterRollbackWithTrace(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -172,7 +180,8 @@ class AppointmentServiceTest {
             .isInstanceOf(AppointmentService.EmergencyCareRequiredException.class)
             .satisfies(error -> assertThat(((ApiErrorCoded) error).errorCode())
                 .isEqualTo("EMERGENCY_CARE_REQUIRED"));
-        verifyNoInteractions(tokens, schedules, appointments, audit);
+        verifyNoInteractions(tokens, schedules, appointments);
+        verify(audit).failureAfterRollbackWithTrace(any(), any(), any(), any(), any(), any());
         verify(idempotency, never()).insertIfAbsent(any(), any(), any());
     }
 
@@ -192,6 +201,7 @@ class AppointmentServiceTest {
 
     @Test
     void rejectsActiveDuplicateWithoutWritingAnotherAppointment() {
+        stubActiveProviders();
         DoctorSchedule schedule = schedule();
         stubProcessingRecord();
         when(tokens.parse("token")).thenReturn(PREVIEW);
@@ -218,7 +228,8 @@ class AppointmentServiceTest {
             .hasMessageContaining("预览令牌")
             .satisfies(error -> assertThat(((ResponseStatusException) error).getStatusCode())
                 .isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY));
-        verifyNoInteractions(schedules, appointments, audit);
+        verifyNoInteractions(schedules, appointments);
+        verify(audit).failureAfterRollbackWithTrace(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -234,6 +245,7 @@ class AppointmentServiceTest {
 
     @Test
     void previewReturnsBoundTokenWithoutLockingOrReservingSchedule() {
+        stubActiveProviders();
         DoctorSchedule schedule = schedule();
         when(schedules.findById(1L)).thenReturn(Optional.of(schedule));
         when(tokens.issue("p1", 1L)).thenReturn("signed-token");
@@ -351,6 +363,15 @@ class AppointmentServiceTest {
         assertThat(AppointmentService.class.getMethod(
             "create", String.class, String.class, String.class, String.class)
             .isAnnotationPresent(Transactional.class)).isTrue();
+    }
+
+    private void stubActiveProviders() {
+        Doctor doctor = new Doctor(3L, "合成医生", "主治医师", "内科");
+        ReflectionTestUtils.setField(doctor, "id", 3L);
+        Department department = new Department("内科", "内科门诊");
+        ReflectionTestUtils.setField(department, "id", 3L);
+        when(doctors.findById(3L)).thenReturn(Optional.of(doctor));
+        when(departments.findByIdAndActiveTrue(3L)).thenReturn(Optional.of(department));
     }
 
     private IdempotencyRecord stubProcessingRecord() {

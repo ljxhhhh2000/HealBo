@@ -7,25 +7,31 @@ import dev.langchain4j.rag.content.Content;
 import dev.langchain4j.rag.content.retriever.ContentRetriever;
 import dev.langchain4j.service.tool.ToolProvider;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 @Service
 public class GroundedAnswerService {
+    private static final Logger logger = LoggerFactory.getLogger(GroundedAnswerService.class);
     private static final String PROMPT_VERSION = "healbo-grounded-v1";
     private static final String NO_SOURCES_ANSWER = "没有找到可靠资料，无法回答该问题。";
 
     private final KnowledgeRetriever retriever;
     private final AiServicesFactory factory;
     private final ModelCallLogger modelLogger;
+    private final MedicalAnswerSafetyPolicy safetyPolicy;
 
     public GroundedAnswerService(
             KnowledgeRetriever retriever,
             AiServicesFactory factory,
-            ModelCallLogger modelLogger
+            ModelCallLogger modelLogger,
+            MedicalAnswerSafetyPolicy safetyPolicy
     ) {
         this.retriever = retriever;
         this.factory = factory;
         this.modelLogger = modelLogger;
+        this.safetyPolicy = safetyPolicy;
     }
 
     public GroundedAnswer answer(
@@ -66,6 +72,11 @@ public class GroundedAnswerService {
         }
         modelLogger.log(userId, traceId, "CHAT", factory.modelName(), PROMPT_VERSION,
             elapsedMs(startedAt), true, retrieved.size(), null);
+        if (!safetyPolicy.isSafe(answer)) {
+            logger.warn("event=medical_answer_rejected traceId={} policyVersion={}",
+                traceId, MedicalAnswerSafetyPolicy.VERSION);
+            return new GroundedAnswer(MedicalAnswerSafetyPolicy.FALLBACK, List.of(), traceId);
+        }
         List<AnswerSource> answerSources;
         try {
             answerSources = sources(retrieved);

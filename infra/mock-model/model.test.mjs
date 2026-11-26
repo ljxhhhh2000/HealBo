@@ -43,6 +43,17 @@ test('embedding is deterministic across calls and different inputs differ', () =
   assert.notDeepEqual(createEmbedding('医院挂号'), createEmbedding('急诊安排'));
 });
 
+test('privacy redaction boilerplate does not dilute relevant policy similarity', () => {
+  const document = createEmbedding(
+    '# 合成 smoke 就诊资料\n\n医院门诊挂号时间为工作日 9:00 至 17:00。本资料仅用于自动化验证。'
+  );
+  const question = createEmbedding(
+    '我的手机号是[手机号已隐藏]，身份证号是[身份证号已隐藏]，医院门诊挂号时间为工作日 9:00 至 17:00吗？'
+  );
+  const cosine = question.reduce((sum, value, index) => sum + value * document[index], 0);
+  assert.ok(cosine >= 0.65, `expected relevant cosine >= 0.65, got ${cosine}`);
+});
+
 test('embedding endpoint returns OpenAI-compatible ordered batch data', async () => {
   const response = await fetch(`${baseUrl}/v1/embeddings`, {
     method: 'POST',

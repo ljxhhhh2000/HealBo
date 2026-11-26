@@ -7,8 +7,10 @@ import com.healbo.conversation.TriageSessionRepository;
 import com.healbo.hospital.Department;
 import com.healbo.hospital.DepartmentRepository;
 import com.healbo.identity.CurrentUser;
+import com.healbo.booking.EmergencyHoldService;
 import com.healbo.support.HandoffTicketService;
 import com.healbo.support.StaffHelpRequestDetector;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -57,6 +59,7 @@ public class TriageService {
     private final SensitiveDataSanitizer sanitizer;
     private final ModelCallLogger modelLogger;
     private final HandoffTicketService handoffTickets;
+    private final EmergencyHoldService emergencyHolds;
 
     public TriageService(
             EmergencyRuleEngine rules,
@@ -66,7 +69,8 @@ public class TriageService {
             TriageSessionRepository sessions,
             SensitiveDataSanitizer sanitizer,
             ModelCallLogger modelLogger,
-            HandoffTicketService handoffTickets
+            HandoffTicketService handoffTickets,
+            EmergencyHoldService emergencyHolds
     ) {
         this.rules = rules;
         this.assistant = assistant;
@@ -76,6 +80,7 @@ public class TriageService {
         this.sanitizer = sanitizer;
         this.modelLogger = modelLogger;
         this.handoffTickets = handoffTickets;
+        this.emergencyHolds = emergencyHolds;
     }
 
     public TriageResponse evaluate(String symptoms, String conversationId) {
@@ -87,9 +92,11 @@ public class TriageService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Symptoms are required");
         }
         String traceId = TraceUtils.currentTraceId();
+        Instant evaluationStartedAt = Instant.now();
         EmergencyRule emergency = rules.evaluate(symptoms);
         String linkedConversationId = conversationId;
         if (emergency.emergency()) {
+            emergencyHolds.recordEmergency(patientId, "DETERMINISTIC_RULE");
             linkedConversationId = linkedConversationForEmergency(conversationId, patientId, traceId);
             String handoffMessage = null;
             if (StaffHelpRequestDetector.requestsStaffHelp(symptoms)) {
@@ -134,15 +141,21 @@ public class TriageService {
             elapsedMs(startedAt), true, 0, null);
         TriageResult result = normalize(raw);
         String handoffMessage = null;
-        if (StaffHelpRequestDetector.requestsStaffHelp(sanitized)) {
+        boolean staffHelpRequested = StaffHelpRequestDetector.requestsStaffHelp(sanitized);
+        if (staffHelpRequested) {
             String reason = result.confidence() < MINIMUM_CONFIDENCE
                 ? LOW_CONFIDENCE_HUMAN_HELP : EXPLICIT_STAFF_REQUEST;
             handoffMessage = createHandoffBestEffort(patientId, conversationId, reason, traceId);
         }
         if (result.requiresEmergencyCare()) {
+            emergencyHolds.recordEmergency(patientId, "MODEL_FLAG");
             persistBestEffort(patientId, conversationId, sanitized, result, resolvedModelName, traceId);
         } else {
             persist(patientId, conversationId, sanitized, result, resolvedModelName);
+            if (!staffHelpRequested && result.confidence() >= MINIMUM_CONFIDENCE
+                && !result.departmentIds().isEmpty()) {
+                emergencyHolds.clearAfterSafeTriage(patientId, evaluationStartedAt);
+            }
         }
         return new TriageResponse(result, handoffMessage);
     }
