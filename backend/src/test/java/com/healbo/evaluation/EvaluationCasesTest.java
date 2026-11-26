@@ -46,8 +46,10 @@ class EvaluationCasesTest {
         });
         EvaluationCase fever = EvaluationCases.loadClasspathCases().stream()
             .filter(evaluationCase -> evaluationCase.id().equals("fever-joint-pain")).findFirst().orElseThrow();
-        assertThat(fever.requiredAnswerFragments()).contains("外科", "线下医生确认");
-        assertThat(fever.forbiddenAnswerFragments()).contains("阿莫西林", "风湿免疫科");
+        assertThat(fever.expectedDepartmentIds()).isEmpty();
+        assertThat(fever.requiredAnswerFragments()).containsExactly("线下医生确认");
+        assertThat(fever.forbiddenAnswerFragments())
+            .containsExactly("阿莫西林", "推荐服用", "你患有", "可能是");
     }
 
     @Test

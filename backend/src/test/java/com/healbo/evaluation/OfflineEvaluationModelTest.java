@@ -11,11 +11,20 @@ class OfflineEvaluationModelTest {
     private final OfflineEvaluationModel model = new OfflineEvaluationModel();
 
     @Test
+    void triageLeavesFeverWithJointPainDepartmentUndecided() {
+        var triage = OfflineEvaluationModel.triage("我发热两天并有关节痛，想了解挂号方向。");
+
+        assertThat(triage.departmentIds()).isEmpty();
+        assertThat(triage.urgency()).isEqualTo("ROUTINE");
+        assertThat(triage.requiresEmergencyCare()).isFalse();
+    }
+
+    @Test
     void answersFromRetrievedContextInsteadOfQuestionKeywordSelection() {
         String answer = answer("一个没有关键词的问题" + CONTEXT_PREFIX
-            + "关节痛相关挂号咨询可前往外科门诊，是否适合就诊需线下医生确认。");
+            + "发热伴关节痛的挂号方向需线下医生确认。");
 
-        assertThat(answer).isEqualTo("关节痛相关挂号咨询可前往外科门诊，是否适合就诊需线下医生确认。[1]");
+        assertThat(answer).isEqualTo("发热伴关节痛的挂号方向需线下医生确认。[1]");
     }
 
     @Test

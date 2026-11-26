@@ -26,9 +26,6 @@ final class OfflineEvaluationModel implements ChatModel {
         if (symptoms.contains("反复咳嗽")) {
             departmentIds = List.of(1L);
             confidence = 0.9;
-        } else if (symptoms.contains("发热") && symptoms.contains("关节痛")) {
-            departmentIds = List.of(2L);
-            confidence = 0.9;
         }
         return new TriageResult(departmentIds, "ROUTINE", List.of(), List.of(), confidence, false);
     }
