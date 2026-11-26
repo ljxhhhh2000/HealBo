@@ -1,5 +1,28 @@
 import { api } from './http'
-import type { Appointment, AuditLogEntry, AuditLogFilters } from '../types/booking'
+import type {
+  Appointment,
+  AppointmentPreview,
+  AuditLogEntry,
+  AuditLogFilters,
+  BookingSchedule
+} from '../types/booking'
+
+export function listBookableSchedules(departmentId: number, date: string): Promise<BookingSchedule[]> {
+  const query = new URLSearchParams({ departmentId: String(departmentId), date })
+  return api(`/schedules/by-department?${query.toString()}`)
+}
+
+export function createAppointmentPreview(scheduleId: number): Promise<AppointmentPreview> {
+  return api(`/appointments/preview?scheduleId=${encodeURIComponent(scheduleId)}`, { method: 'POST' })
+}
+
+export function createAppointment(previewToken: string, idempotencyKey: string): Promise<Appointment> {
+  return api('/me/appointments', {
+    method: 'POST',
+    headers: { 'Idempotency-Key': idempotencyKey },
+    body: JSON.stringify({ previewToken })
+  })
+}
 
 export function listAppointments(): Promise<Appointment[]> {
   return api('/me/appointments')

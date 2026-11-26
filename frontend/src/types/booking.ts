@@ -12,6 +12,14 @@ export interface BookingSchedule {
   status: ScheduleStatus
 }
 
+export interface AppointmentPreview {
+  scheduleId: number
+  schedule: BookingSchedule
+  patientId: string
+  previewToken: string
+  expiresAt: string
+}
+
 export interface Appointment {
   id: number
   appointmentNo: string

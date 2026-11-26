@@ -1,6 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from './http'
-import { cancelAppointment, getAppointment, listAppointments, listAuditLogs } from './booking'
+import {
+  cancelAppointment,
+  createAppointment,
+  createAppointmentPreview,
+  getAppointment,
+  listAppointments,
+  listAuditLogs,
+  listBookableSchedules
+} from './booking'
 
 vi.mock('./http', () => ({ api: vi.fn() }))
 
@@ -16,6 +24,28 @@ describe('booking API', () => {
 
     expect(api).toHaveBeenNthCalledWith(1, '/me/appointments')
     expect(api).toHaveBeenNthCalledWith(2, '/me/appointments/42')
+  })
+
+  it('queries bookable schedules by department and ISO date', async () => {
+    await listBookableSchedules(3, '2026-11-27')
+
+    expect(api).toHaveBeenCalledWith('/schedules/by-department?departmentId=3&date=2026-11-27')
+  })
+
+  it('creates a server-issued preview without reserving a slot', async () => {
+    await createAppointmentPreview(7)
+
+    expect(api).toHaveBeenCalledWith('/appointments/preview?scheduleId=7', { method: 'POST' })
+  })
+
+  it('creates an appointment only from a preview token and caller supplied idempotency key', async () => {
+    await createAppointment('server-issued-token', 'booking-key-1')
+
+    expect(api).toHaveBeenCalledWith('/me/appointments', {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'booking-key-1' },
+      body: JSON.stringify({ previewToken: 'server-issued-token' })
+    })
   })
 
   it('posts cancellation with the caller supplied idempotency key', async () => {

@@ -9,11 +9,15 @@ import {
   sendMessage
 } from '../api/ai'
 import { api } from '../api/http'
+import { createAppointment, createAppointmentPreview } from '../api/booking'
+import AppointmentDraft from '../components/booking/AppointmentDraft.vue'
+import SchedulePicker from '../components/booking/SchedulePicker.vue'
 import ConversationList from '../components/chat/ConversationList.vue'
 import MessageComposer from '../components/chat/MessageComposer.vue'
 import MessageList from '../components/chat/MessageList.vue'
 import TriagePanel from '../components/chat/TriagePanel.vue'
 import type { ChatMessage, Conversation, Department, TriageResult } from '../types/ai'
+import type { Appointment, AppointmentPreview, BookingSchedule } from '../types/booking'
 import { latestAnswerSources } from '../utils/chat'
 
 const conversations = ref<Conversation[]>([])
@@ -29,11 +33,21 @@ const loadingConversation = ref(false)
 const creating = ref(false)
 const sending = ref(false)
 const errorMessage = ref('')
+const bookingDepartmentId = ref<number | null>(null)
+const appointmentPreview = ref<AppointmentPreview | null>(null)
+const confirmedAppointment = ref<Appointment | null>(null)
+const bookingLoading = ref(false)
+const bookingSubmitting = ref(false)
+const bookingError = ref('')
+let bookingRequestVersion = 0
 
 const selectedConversation = computed(
   () => conversations.value.find((conversation) => conversation.id === selectedId.value) ?? null
 )
 const sources = computed(() => latestAnswerSources(messages.value))
+const bookingEmergency = computed(
+  () => triageResult.value?.requiresEmergencyCare === true || triageResult.value?.urgency === 'EMERGENCY'
+)
 
 function messageFor(error: unknown, fallback: string) {
   return error instanceof Error ? error.message : fallback
@@ -55,6 +69,7 @@ async function selectConversation(id: string) {
   selectedId.value = id
   triageResult.value = null
   handoffMessage.value = ''
+  resetBookingState()
   messages.value = []
   errorMessage.value = ''
   loadingConversation.value = true
@@ -93,6 +108,7 @@ async function submitMessage() {
   errorMessage.value = ''
   triageResult.value = null
   handoffMessage.value = ''
+  resetBookingState()
   try {
     await sendMessage(conversationId, content)
     draft.value = ''
@@ -103,6 +119,9 @@ async function submitMessage() {
     if (selectedId.value === conversationId) {
       triageResult.value = response.result
       handoffMessage.value = response.handoffMessage ?? ''
+      bookingDepartmentId.value = response.result.requiresEmergencyCare
+        ? null
+        : response.result.departmentIds[0] ?? null
     }
     await refreshConversations()
   } catch (error) {
@@ -110,6 +129,60 @@ async function submitMessage() {
     ElMessage.error(errorMessage.value)
   } finally {
     sending.value = false
+  }
+}
+
+function resetBookingState() {
+  bookingRequestVersion += 1
+  bookingDepartmentId.value = null
+  appointmentPreview.value = null
+  confirmedAppointment.value = null
+  bookingLoading.value = false
+  bookingSubmitting.value = false
+  bookingError.value = ''
+}
+
+async function selectSchedule(schedule: BookingSchedule | null) {
+  const version = ++bookingRequestVersion
+  const conversationId = selectedId.value
+  appointmentPreview.value = null
+  confirmedAppointment.value = null
+  bookingError.value = ''
+  if (!schedule || !conversationId || bookingEmergency.value) return
+
+  bookingLoading.value = true
+  try {
+    const preview = await createAppointmentPreview(schedule.id)
+    if (version !== bookingRequestVersion || selectedId.value !== conversationId || bookingEmergency.value) return
+    appointmentPreview.value = preview
+  } catch (error) {
+    if (version !== bookingRequestVersion || selectedId.value !== conversationId || bookingEmergency.value) return
+    bookingError.value = messageFor(error, '预约草案创建失败，请稍后重试')
+  } finally {
+    if (version === bookingRequestVersion) bookingLoading.value = false
+  }
+}
+
+async function confirmAppointment(previewToken: string, idempotencyKey: string) {
+  const preview = appointmentPreview.value
+  const conversationId = selectedId.value
+  if (!preview || !conversationId || bookingSubmitting.value || bookingEmergency.value) return
+  if (preview.previewToken !== previewToken || !idempotencyKey) return
+
+  const version = bookingRequestVersion
+  bookingSubmitting.value = true
+  bookingError.value = ''
+  try {
+    const appointment = await createAppointment(previewToken, idempotencyKey)
+    if (version !== bookingRequestVersion || selectedId.value !== conversationId || bookingEmergency.value) return
+    confirmedAppointment.value = appointment
+    appointmentPreview.value = null
+    ElMessage.success('预约已确认')
+  } catch (error) {
+    if (version !== bookingRequestVersion || selectedId.value !== conversationId || bookingEmergency.value) return
+    bookingError.value = messageFor(error, '预约提交失败，请稍后重试')
+  } finally {
+    if (version === bookingRequestVersion) bookingSubmitting.value = false
   }
 }
 
@@ -169,11 +242,11 @@ onMounted(async () => {
       <p v-if="!selectedId" class="new-conversation-hint">请先新建对话，再描述您的症状。</p>
     </main>
 
-    <aside class="insights-panel" aria-label="分诊与资料来源">
+    <aside class="insights-panel" aria-label="分诊预约与资料来源">
       <header class="insights-heading">
         <div>
           <p class="eyebrow">本次咨询</p>
-          <h2>分诊与来源</h2>
+          <h2>分诊与预约</h2>
         </div>
       </header>
       <div class="insights-content">
@@ -190,6 +263,32 @@ onMounted(async () => {
           :departments="departments"
           :handoff-message="handoffMessage || undefined"
         />
+
+        <section v-if="triageResult && !bookingEmergency" class="booking-section" aria-label="预约操作">
+          <SchedulePicker
+            v-model:department-id="bookingDepartmentId"
+            :departments="departments"
+            :disabled="sending || bookingLoading"
+            @select="selectSchedule"
+          />
+          <p v-if="bookingLoading" class="booking-status" role="status">正在生成预约草案…</p>
+          <el-alert
+            v-if="bookingError"
+            class="booking-error-alert"
+            :title="bookingError"
+            type="error"
+            show-icon
+            :closable="false"
+          />
+          <AppointmentDraft
+            v-if="appointmentPreview || confirmedAppointment"
+            :preview="appointmentPreview"
+            :appointment="confirmedAppointment"
+            :loading="bookingSubmitting"
+            :error="bookingError"
+            @confirm="confirmAppointment"
+          />
+        </section>
 
         <section class="sources-section" aria-labelledby="sources-title">
           <div class="section-heading">
@@ -310,6 +409,26 @@ h2 {
   flex: 1;
   overflow-y: auto;
   padding: 20px;
+}
+
+.booking-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid #eef1f6;
+}
+
+.booking-status {
+  margin: 0;
+  color: #667085;
+  font-size: 12px;
+  text-align: center;
+}
+
+.booking-error-alert {
+  border-radius: 8px;
 }
 
 .sources-section {

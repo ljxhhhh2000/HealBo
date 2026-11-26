@@ -16,6 +16,7 @@ import com.healbo.ai.GroundedAnswerService;
 import com.healbo.ai.HospitalQueryTools;
 import com.healbo.ai.ModelCallLogger;
 import com.healbo.ai.SensitiveDataSanitizer;
+import com.healbo.booking.AppointmentTools;
 import com.healbo.knowledge.KnowledgeChunkRepository;
 import com.healbo.knowledge.KnowledgeDocumentRepository;
 import com.healbo.knowledge.KnowledgeRetriever;
@@ -101,7 +102,7 @@ class ChatServiceEmbeddingFailureTest {
         GroundedAnswerService answers = new GroundedAnswerService(retriever, factory, mock(ModelCallLogger.class));
         return new ChatService(
             conversations, messages, answers, mock(HospitalQueryTools.class), new SensitiveDataSanitizer(),
-            rateLimiter, mock(ModelCallLogger.class), handoffTickets
+            rateLimiter, mock(ModelCallLogger.class), handoffTickets, mock(AppointmentTools.class)
         );
     }
 }

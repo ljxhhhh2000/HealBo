@@ -8,6 +8,7 @@ import com.healbo.ai.ModelCallException;
 import com.healbo.ai.ModelCallLogger;
 import com.healbo.ai.SensitiveDataSanitizer;
 import com.healbo.ai.TraceUtils;
+import com.healbo.booking.AppointmentTools;
 import com.healbo.security.AiRateLimiter;
 import com.healbo.support.HandoffTicketService;
 import com.healbo.support.StaffHelpRequestDetector;
@@ -50,6 +51,7 @@ public class ChatService {
     private final AiRateLimiter rateLimiter;
     private final ModelCallLogger modelLogger;
     private final HandoffTicketService handoffTickets;
+    private final AppointmentTools appointmentTools;
     private final ChatMemoryProvider chatMemoryProvider;
 
     public ChatService(
@@ -60,7 +62,8 @@ public class ChatService {
             SensitiveDataSanitizer sanitizer,
             AiRateLimiter rateLimiter,
             ModelCallLogger modelLogger,
-            HandoffTicketService handoffTickets
+            HandoffTicketService handoffTickets,
+            AppointmentTools appointmentTools
     ) {
         this.conversations = conversations;
         this.messages = messages;
@@ -70,6 +73,7 @@ public class ChatService {
         this.rateLimiter = rateLimiter;
         this.modelLogger = modelLogger;
         this.handoffTickets = handoffTickets;
+        this.appointmentTools = appointmentTools;
         this.chatMemoryProvider = new ChatMemoryConfig()
             .chatMemoryProvider(new MongoChatMemoryStore(messages));
     }
@@ -221,14 +225,23 @@ public class ChatService {
 
     private ToolProvider toolProvider() {
         Map<ToolSpecification, ToolExecutor> executors = new LinkedHashMap<>();
-        for (Method method : HospitalQueryTools.class.getDeclaredMethods()) {
+        addToolExecutors(executors, hospitalTools, HospitalQueryTools.class);
+        addToolExecutors(executors, appointmentTools, AppointmentTools.class);
+        return request -> ToolProviderResult.builder().addAll(executors).build();
+    }
+
+    private static void addToolExecutors(
+            Map<ToolSpecification, ToolExecutor> executors,
+            Object tools,
+            Class<?> toolsType
+    ) {
+        for (Method method : toolsType.getDeclaredMethods()) {
             if (!method.isAnnotationPresent(Tool.class)) {
                 continue;
             }
             ToolSpecification specification = ToolSpecifications.toolSpecificationFrom(method);
-            executors.put(specification, new DefaultToolExecutor(hospitalTools, method));
+            executors.put(specification, new DefaultToolExecutor(tools, method));
         }
-        return request -> ToolProviderResult.builder().addAll(executors).build();
     }
 
     private static Map<String, Object> sourceMetadata(AnswerSource source) {

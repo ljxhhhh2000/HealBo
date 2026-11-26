@@ -80,6 +80,9 @@ class ScheduleControllerTest {
     private DoctorScheduleRepository schedules;
 
     @MockitoBean
+    private AppointmentService appointments;
+
+    @MockitoBean
     private CustomUserDetailsService userDetailsService;
 
     @MockitoSpyBean
@@ -212,6 +215,48 @@ class ScheduleControllerTest {
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
             .andExpect(jsonPath("$.fieldErrors.date").isNotEmpty());
+    }
+
+    @Test
+    void anonymousDepartmentScheduleQueryIsUnauthorized() throws Exception {
+        mvc.perform(get("/api/schedules/by-department")
+                .param("departmentId", "3")
+                .param("date", LocalDate.now(clock).plusDays(1).toString()))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+
+        verifyNoInteractions(appointments);
+    }
+
+    @Test
+    @WithMockUser(roles = "PATIENT")
+    void departmentScheduleQueryUsesBookableAppointmentService() throws Exception {
+        LocalDate date = LocalDate.now(clock).plusDays(1);
+        when(appointments.queryBookableSchedules(3L, date.toString()))
+            .thenReturn(List.of(new ScheduleView(
+                30L, 7L, date, LocalTime.of(9, 0), LocalTime.of(10, 0),
+                2, 0, ScheduleStatus.OPEN)));
+
+        mvc.perform(get("/api/schedules/by-department")
+                .param("departmentId", "3")
+                .param("date", date.toString()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.length()").value(1))
+            .andExpect(jsonPath("$[0].id").value(30))
+            .andExpect(jsonPath("$[0].doctorId").value(7));
+
+        verify(appointments).queryBookableSchedules(3L, date.toString());
+        verifyNoInteractions(doctors, schedules);
+    }
+
+    @Test
+    @WithMockUser(roles = "PATIENT")
+    void departmentScheduleQueryRequiresDepartmentAndDate() throws Exception {
+        mvc.perform(get("/api/schedules/by-department"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+        verifyNoInteractions(appointments);
     }
 
     @Test

@@ -16,6 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.healbo.common.ApiErrorWriter;
 import com.healbo.common.GlobalExceptionHandler;
+import com.healbo.booking.AppointmentTools;
 import com.healbo.identity.CurrentUser;
 import com.healbo.support.HandoffTicketService;
 import java.util.List;
@@ -36,7 +37,7 @@ class ChatControllerTest {
         ConversationRepository conversations = mock(ConversationRepository.class);
         ChatService service = new ChatService(
             conversations, mock(MessageRepository.class), null, null, null, null, null,
-            mock(HandoffTicketService.class)
+            mock(HandoffTicketService.class), mock(AppointmentTools.class)
         );
         ConversationDocument conversation = new ConversationDocument();
         ReflectionTestUtils.setField(conversation, "id", "c1");

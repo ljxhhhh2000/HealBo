@@ -26,6 +26,7 @@ import com.healbo.ai.MedicalAssistant;
 import com.healbo.ai.ModelCallLogger;
 import com.healbo.ai.ModelCallException;
 import com.healbo.ai.SensitiveDataSanitizer;
+import com.healbo.booking.AppointmentTools;
 import com.healbo.knowledge.KnowledgeRetriever;
 import com.healbo.security.AiRateLimiter;
 import com.healbo.support.HandoffTicketService;
@@ -66,10 +67,11 @@ class ChatServiceTest {
     private final AiRateLimiter rateLimiter = mock(AiRateLimiter.class);
     private final ModelCallLogger modelLogger = mock(ModelCallLogger.class);
     private final HandoffTicketService handoffTickets = mock(HandoffTicketService.class);
+    private final AppointmentTools appointmentTools = mock(AppointmentTools.class);
     private final List<MessageDocument> persisted = new ArrayList<>();
     private final ChatService service = new ChatService(
         conversations, messages, answers, hospitalTools, new SensitiveDataSanitizer(),
-        rateLimiter, modelLogger, handoffTickets
+        rateLimiter, modelLogger, handoffTickets, appointmentTools
     );
 
     @BeforeEach
@@ -182,6 +184,10 @@ class ChatServiceTest {
         verify(answers).answer(eq("Which department?"), isNull(), eq("c1"), tools.capture(), any(), eq("patient-current"));
         var available = tools.getValue().provideTools(new ToolProviderRequest("c1", UserMessage.from("Which department?")));
         assertThat(available.toolSpecificationByName("listDepartments")).isNotNull();
+        assertThat(available.toolSpecificationByName("querySchedules")).isNotNull();
+        assertThat(available.toolSpecificationByName("createAppointmentDraft")).isNotNull();
+        assertThat(available.toolSpecificationByName("submitConfirmedAppointment")).isNotNull();
+        assertThat(available.toolSpecificationByName("cancelConfirmedAppointment")).isNotNull();
         assertThat(available.toolExecutorByName("listDepartments")
             .execute(ToolExecutionRequest.builder().id("1").name("listDepartments").arguments("{}").build(), "c1"))
             .isNotNull();
@@ -256,7 +262,7 @@ class ChatServiceTest {
         GroundedAnswerService groundedAnswers = new GroundedAnswerService(retriever, factory, modelLogger);
         ChatService groundedChat = new ChatService(
             conversations, messages, groundedAnswers, hospitalTools, new SensitiveDataSanitizer(),
-            rateLimiter, modelLogger, handoffTickets
+            rateLimiter, modelLogger, handoffTickets, appointmentTools
         );
         TextSegment malformed = TextSegment.from("approved content", Metadata.from(Map.of(
             "title", "Guide", "version", "not-a-number", "chunkId", "10:1:0"

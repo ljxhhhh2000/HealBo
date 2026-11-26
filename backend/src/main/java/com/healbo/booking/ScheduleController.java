@@ -17,16 +17,27 @@ import org.springframework.web.bind.annotation.RestController;
 public class ScheduleController {
     private final DoctorRepository doctors;
     private final DoctorScheduleRepository schedules;
+    private final AppointmentService appointments;
     private final Clock clinicClock;
 
     public ScheduleController(
             DoctorRepository doctors,
             DoctorScheduleRepository schedules,
+            AppointmentService appointments,
             Clock clinicClock
     ) {
         this.doctors = doctors;
         this.schedules = schedules;
+        this.appointments = appointments;
         this.clinicClock = clinicClock;
+    }
+
+    @GetMapping("/by-department")
+    public List<ScheduleView> queryDepartmentSchedules(
+            @RequestParam Long departmentId,
+            @RequestParam LocalDate date
+    ) {
+        return appointments.queryBookableSchedules(departmentId, date.toString());
     }
 
     @GetMapping

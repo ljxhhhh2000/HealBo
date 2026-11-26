@@ -1,8 +1,14 @@
 // @vitest-environment jsdom
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { listConversations, loadConversation } from '../api/ai'
+import { evaluateTriage, listConversations, loadConversation, sendMessage } from '../api/ai'
 import { api } from '../api/http'
+import {
+  createAppointment,
+  createAppointmentPreview,
+  listBookableSchedules
+} from '../api/booking'
+import MessageComposer from '../components/chat/MessageComposer.vue'
 import ChatWorkspaceView from './ChatWorkspaceView.vue'
 
 vi.mock('../api/ai', () => ({
@@ -13,6 +19,15 @@ vi.mock('../api/ai', () => ({
   sendMessage: vi.fn()
 }))
 vi.mock('../api/http', () => ({ api: vi.fn() }))
+vi.mock('../api/booking', () => ({
+  cancelAppointment: vi.fn(),
+  createAppointment: vi.fn(),
+  createAppointmentPreview: vi.fn(),
+  getAppointment: vi.fn(),
+  listAppointments: vi.fn(),
+  listAuditLogs: vi.fn(),
+  listBookableSchedules: vi.fn()
+}))
 
 const conversation = {
   id: '507f1f77bcf86cd799439011',
@@ -27,6 +42,35 @@ const message = {
   content: '合成症状内容',
   metadata: {},
   createdAt: '2026-01-01T00:00:00Z'
+}
+const department = { id: 3, name: '合成内科', description: null, active: true }
+const schedule = {
+  id: 7,
+  doctorId: 11,
+  workDate: '2026-11-27',
+  startTime: '09:00',
+  endTime: '09:30',
+  capacity: 4,
+  bookedCount: 1,
+  status: 'OPEN' as const
+}
+const preview = {
+  scheduleId: 7,
+  schedule,
+  patientId: 'synthetic-patient',
+  previewToken: 'server-issued-preview-token',
+  expiresAt: '2099-11-26T10:10:00Z'
+}
+const appointment = {
+  id: 42,
+  appointmentNo: 'HB20261126SYNTHETIC0001',
+  patientId: 'synthetic-patient',
+  scheduleId: 7,
+  schedule,
+  startsAt: '2026-11-27T01:00:00Z',
+  status: 'CONFIRMED' as const,
+  createdAt: '2026-11-26T02:00:00Z',
+  cancelledAt: null
 }
 
 function mountView() {
@@ -47,13 +91,63 @@ function mountView() {
 async function rendered() {
   await flushPromises()
   await flushPromises()
+  await flushPromises()
+}
+
+async function submitTriage(wrapper: ReturnType<typeof mountView>) {
+  const composer = wrapper.findComponent(MessageComposer)
+  composer.vm.$emit('update:modelValue', '合成症状需要预约')
+  composer.vm.$emit('submit')
+  await rendered()
+}
+
+function buttonByText(wrapper: ReturnType<typeof mountView>, text: string) {
+  const button = wrapper.findAll('button').find((candidate) => candidate.text() === text)
+  if (!button) throw new Error(`Button not found: ${text}`)
+  return button
+}
+
+async function selectFirstSchedule(wrapper: ReturnType<typeof mountView>) {
+  await wrapper.get('input[type="date"]').setValue('2026-11-27')
+  await buttonByText(wrapper, '查询号源').trigger('click')
+  await rendered()
+  await wrapper.get('button[aria-label="选择 09:00 号源"]').trigger('click')
+  await rendered()
 }
 
 describe('ChatWorkspaceView loading', () => {
   beforeEach(() => {
+    vi.mocked(listConversations).mockReset()
+    vi.mocked(loadConversation).mockReset()
+    vi.mocked(sendMessage).mockReset()
+    vi.mocked(evaluateTriage).mockReset()
+    vi.mocked(api).mockReset()
+    vi.mocked(createAppointmentPreview).mockReset()
+    vi.mocked(createAppointment).mockReset()
+    vi.mocked(listBookableSchedules).mockReset()
+
     vi.mocked(listConversations).mockResolvedValue([conversation])
     vi.mocked(loadConversation).mockResolvedValue({ conversation, messages: [message] })
-    vi.mocked(api).mockResolvedValue([])
+    vi.mocked(sendMessage).mockResolvedValue({
+      conversationId: conversation.id,
+      answer: '合成回答',
+      sources: [],
+      traceId: 'synthetic-trace'
+    })
+    vi.mocked(evaluateTriage).mockResolvedValue({
+      result: {
+        departmentIds: [3],
+        urgency: 'ROUTINE',
+        reasons: ['合成分诊理由'],
+        missingInformation: [],
+        confidence: 0.9,
+        requiresEmergencyCare: false
+      }
+    })
+    vi.mocked(api).mockResolvedValue([department])
+    vi.mocked(listBookableSchedules).mockResolvedValue([schedule])
+    vi.mocked(createAppointmentPreview).mockResolvedValue(preview)
+    vi.mocked(createAppointment).mockResolvedValue(appointment)
   })
 
   it('retains conversations and messages when departments fail', async () => {
@@ -76,5 +170,132 @@ describe('ChatWorkspaceView loading', () => {
 
     expect(wrapper.text()).toContain('合成咨询')
     expect(wrapper.text()).toContain('合成症状内容')
+  })
+
+  it('shows triage before schedule selection and creates a draft only after slot selection', async () => {
+    const wrapper = mountView()
+    await rendered()
+    expect(wrapper.text()).not.toContain('选择号源')
+
+    await submitTriage(wrapper)
+    const panelText = wrapper.get('.insights-panel').text()
+    expect(panelText.indexOf('分诊等级')).toBeLessThan(panelText.indexOf('选择号源'))
+    expect(createAppointmentPreview).not.toHaveBeenCalled()
+
+    await selectFirstSchedule(wrapper)
+
+    expect(listBookableSchedules).toHaveBeenCalledWith(3, '2026-11-27')
+    expect(createAppointmentPreview).toHaveBeenCalledWith(7)
+    expect(wrapper.text()).toContain('预约草案')
+    expect(panelText.indexOf('选择号源')).toBeLessThan(wrapper.get('.insights-panel').text().indexOf('预约草案'))
+    expect(createAppointment).not.toHaveBeenCalled()
+  })
+
+  it('requires an explicit confirm click before creating the appointment', async () => {
+    const wrapper = mountView()
+    await rendered()
+    await submitTriage(wrapper)
+    await selectFirstSchedule(wrapper)
+
+    expect(createAppointment).not.toHaveBeenCalled()
+    const confirmButton = wrapper.findAll('button').find((button) => button.text() === '确认并提交预约')
+    expect(confirmButton).toBeDefined()
+    await confirmButton!.trigger('click')
+    await rendered()
+
+    expect(createAppointment).toHaveBeenCalledWith(
+      'server-issued-preview-token',
+      expect.stringMatching(/^[0-9a-f-]{36}$/)
+    )
+    expect(wrapper.text()).toContain('预约已确认')
+    expect(wrapper.text()).toContain('HB20261126SYNTHETIC0001')
+    expect(wrapper.text()).toContain('2026-11-27T01:00:00Z')
+  })
+
+  it('hides all booking actions for emergency triage', async () => {
+    vi.mocked(evaluateTriage).mockResolvedValue({
+      result: {
+        departmentIds: [3],
+        urgency: 'EMERGENCY',
+        reasons: ['合成紧急症状'],
+        missingInformation: [],
+        confidence: 0.99,
+        requiresEmergencyCare: true
+      },
+      handoffMessage: '请立即线下急诊'
+    })
+    const wrapper = mountView()
+    await rendered()
+
+    await submitTriage(wrapper)
+
+    expect(wrapper.text()).toContain('紧急情况：请立即拨打 120')
+    expect(wrapper.text()).not.toContain('选择号源')
+    expect(wrapper.text()).not.toContain('预约草案')
+    expect(wrapper.text()).not.toContain('确认并提交预约')
+    expect(listBookableSchedules).not.toHaveBeenCalled()
+    expect(createAppointmentPreview).not.toHaveBeenCalled()
+    expect(createAppointment).not.toHaveBeenCalled()
+  })
+
+  it('keeps a failed preview out of the confirmation flow and shows the backend reason', async () => {
+    vi.mocked(createAppointmentPreview).mockRejectedValue(new Error('请先线下急诊就医'))
+    const wrapper = mountView()
+    await rendered()
+    await submitTriage(wrapper)
+
+    await selectFirstSchedule(wrapper)
+
+    expect(wrapper.get('.booking-error-alert').text()).toContain('请先线下急诊就医')
+    expect(wrapper.text()).not.toContain('预约草案')
+    expect(createAppointment).not.toHaveBeenCalled()
+  })
+
+  it('retains the draft and server token after a submission conflict', async () => {
+    vi.mocked(createAppointment).mockRejectedValue(new Error('号源已满或排班不可预约'))
+    const wrapper = mountView()
+    await rendered()
+    await submitTriage(wrapper)
+    await selectFirstSchedule(wrapper)
+    const confirmButton = wrapper.findAll('button').find((button) => button.text() === '确认并提交预约')
+
+    await confirmButton!.trigger('click')
+    await rendered()
+
+    expect(wrapper.get('.booking-error-alert').text()).toContain('号源已满或排班不可预约')
+    expect(wrapper.text()).toContain('预约草案')
+    expect(wrapper.text()).not.toContain('预约已确认')
+    expect(wrapper.findAll('button').some((button) => button.text() === '确认并提交预约')).toBe(true)
+  })
+
+  it('ignores a preview that arrives after a new emergency triage result', async () => {
+    let resolvePreview!: (value: typeof preview) => void
+    vi.mocked(createAppointmentPreview).mockImplementation(() => new Promise((resolve) => {
+      resolvePreview = resolve
+    }))
+    const wrapper = mountView()
+    await rendered()
+    await submitTriage(wrapper)
+    await wrapper.get('input[type="date"]').setValue('2026-11-27')
+    await buttonByText(wrapper, '查询号源').trigger('click')
+    await rendered()
+    await wrapper.get('button[aria-label="选择 09:00 号源"]').trigger('click')
+
+    vi.mocked(evaluateTriage).mockResolvedValue({
+      result: {
+        departmentIds: [3],
+        urgency: 'EMERGENCY',
+        reasons: ['合成紧急症状'],
+        missingInformation: [],
+        confidence: 0.99,
+        requiresEmergencyCare: true
+      }
+    })
+    await submitTriage(wrapper)
+    resolvePreview(preview)
+    await rendered()
+
+    expect(wrapper.text()).not.toContain('预约草案')
+    expect(wrapper.text()).not.toContain('确认并提交预约')
   })
 })
