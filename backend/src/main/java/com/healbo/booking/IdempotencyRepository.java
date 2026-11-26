@@ -9,12 +9,17 @@ import org.springframework.data.repository.query.Param;
 public interface IdempotencyRepository extends JpaRepository<IdempotencyRecord, Long> {
     Optional<IdempotencyRecord> findByUserIdAndIdempotencyKey(String userId, String key);
 
+    default int insertIfAbsent(String userId, String key, String hash) {
+        IdempotencyRecord.validateClaim(userId, key, hash);
+        return insertNativeIfAbsent(userId, key, hash);
+    }
+
     @Modifying
     @Query(value = "INSERT IGNORE INTO idempotency_record " +
         "(user_id, idempotency_key, request_hash, status, created_at, updated_at) " +
         "VALUES (:userId, :key, :hash, 'PROCESSING', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
         nativeQuery = true)
-    int insertIfAbsent(@Param("userId") String userId,
-                       @Param("key") String key,
-                       @Param("hash") String hash);
+    int insertNativeIfAbsent(@Param("userId") String userId,
+                             @Param("key") String key,
+                             @Param("hash") String hash);
 }

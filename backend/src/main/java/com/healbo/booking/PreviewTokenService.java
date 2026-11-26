@@ -64,14 +64,14 @@ public class PreviewTokenService {
         if (token == null || token.isBlank()) {
             throw new IllegalArgumentException("预览令牌格式无效");
         }
-        String[] parts = token.split("\\.");
+        String[] parts = token.split("\\.", -1);
         if (parts.length != 2 || parts[0].isBlank() || parts[1].isBlank()) {
             throw new IllegalArgumentException("预览令牌格式无效");
         }
 
         byte[] suppliedSignature;
         try {
-            suppliedSignature = URL_DECODER.decode(parts[1]);
+            suppliedSignature = decodeCanonicalUrlBase64(parts[1]);
         } catch (IllegalArgumentException exception) {
             throw new IllegalArgumentException("预览令牌签名无效", exception);
         }
@@ -84,7 +84,7 @@ public class PreviewTokenService {
         JsonNode json;
         try {
             String payloadJson = new String(
-                URL_DECODER.decode(parts[0]), StandardCharsets.UTF_8);
+                decodeCanonicalUrlBase64(parts[0]), StandardCharsets.UTF_8);
             json = MAPPER.readTree(payloadJson);
         } catch (IllegalArgumentException | JsonProcessingException exception) {
             throw new IllegalArgumentException("预览令牌格式无效", exception);
@@ -134,6 +134,14 @@ public class PreviewTokenService {
         }
     }
 
+    private static byte[] decodeCanonicalUrlBase64(String value) {
+        byte[] decoded = URL_DECODER.decode(value);
+        if (!URL_ENCODER.encodeToString(decoded).equals(value)) {
+            throw new IllegalArgumentException("Base64 value is not canonical and unpadded");
+        }
+        return decoded;
+    }
+
     private static String requiredText(JsonNode json, String field) {
         JsonNode value = json.get(field);
         if (value == null || !value.isTextual() || value.asText().isBlank()) {
@@ -144,7 +152,8 @@ public class PreviewTokenService {
 
     private static long requiredPositiveLong(JsonNode json, String field) {
         JsonNode value = json.get(field);
-        if (value == null || !value.canConvertToLong() || value.asLong() <= 0) {
+        if (value == null || !value.isIntegralNumber() || !value.canConvertToLong()
+            || value.asLong() <= 0) {
             throw new IllegalArgumentException(field + " must be a positive integer");
         }
         return value.asLong();

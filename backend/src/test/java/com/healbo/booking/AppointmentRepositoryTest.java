@@ -13,10 +13,15 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.MySQLContainer;
@@ -160,7 +165,7 @@ class AppointmentRepositoryTest {
         String hash = "a".repeat(64);
 
         assertThat(idempotency.insertIfAbsent("synthetic-user", "key-1", hash)).isEqualTo(1);
-        assertThat(idempotency.insertIfAbsent("synthetic-user", "key-1", "different")).isZero();
+        assertThat(idempotency.insertIfAbsent("synthetic-user", "key-1", "b".repeat(64))).isZero();
         assertThat(idempotency.insertIfAbsent("another-user", "key-1", hash)).isEqualTo(1);
         entityManager.flush();
         entityManager.clear();
@@ -171,6 +176,53 @@ class AppointmentRepositoryTest {
                 assertThat(record.getStatus()).isEqualTo("PROCESSING");
                 assertThat(record.getCreatedAt()).isNotNull();
                 assertThat(record.getUpdatedAt()).isNotNull();
+            });
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidIdempotencyInputs")
+    void idempotencyInsertRejectsInvalidFieldsBeforeWriting(
+            String userId, String key, String hash, String field) {
+        assertThatThrownBy(() -> idempotency.insertIfAbsent(userId, key, hash))
+            .isInstanceOfAny(IllegalArgumentException.class, InvalidDataAccessApiUsageException.class)
+            .hasMessageContaining(field);
+        assertThat(idempotency.count()).isZero();
+    }
+
+    private static Stream<Arguments> invalidIdempotencyInputs() {
+        String validHash = "a".repeat(64);
+        return Stream.of(
+            Arguments.of("u".repeat(101), "key-1", validHash, "userId"),
+            Arguments.of(null, "key-1", validHash, "userId"),
+            Arguments.of(" ", "key-1", validHash, "userId"),
+            Arguments.of("synthetic-user", null, validHash, "idempotencyKey"),
+            Arguments.of("synthetic-user", "", validHash, "idempotencyKey"),
+            Arguments.of("synthetic-user", " ", validHash, "idempotencyKey"),
+            Arguments.of("synthetic-user", "k".repeat(101), validHash, "idempotencyKey"),
+            Arguments.of("synthetic-user", "key-1", null, "requestHash"),
+            Arguments.of("synthetic-user", "key-1", "", "requestHash"),
+            Arguments.of("synthetic-user", "key-1", "a".repeat(63), "requestHash"),
+            Arguments.of("synthetic-user", "key-1", "a".repeat(65), "requestHash"),
+            Arguments.of("synthetic-user", "key-1", "g".repeat(64), "requestHash"),
+            Arguments.of("synthetic-user", "key-1", "a".repeat(63) + "é", "requestHash")
+        );
+    }
+
+    @Test
+    void idempotencyInsertAcceptsMaximumFieldLengthsAndUppercaseHash() {
+        String userId = "u".repeat(100);
+        String key = "k".repeat(100);
+        String hash = "A".repeat(64);
+
+        assertThat(idempotency.insertIfAbsent(userId, key, hash)).isEqualTo(1);
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(idempotency.findByUserIdAndIdempotencyKey(userId, key))
+            .hasValueSatisfying(record -> {
+                assertThat(record.getUserId()).isEqualTo(userId);
+                assertThat(record.getIdempotencyKey()).isEqualTo(key);
+                assertThat(record.getRequestHash()).isEqualTo(hash);
             });
     }
 

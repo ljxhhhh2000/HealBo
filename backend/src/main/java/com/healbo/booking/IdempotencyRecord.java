@@ -50,10 +50,17 @@ public class IdempotencyRecord {
     protected IdempotencyRecord() {}
 
     public IdempotencyRecord(String userId, String idempotencyKey, String requestHash) {
-        this.userId = requireText(userId, "userId");
-        this.idempotencyKey = requireText(idempotencyKey, "idempotencyKey");
-        this.requestHash = requireHash(requestHash);
+        validateClaim(userId, idempotencyKey, requestHash);
+        this.userId = userId;
+        this.idempotencyKey = idempotencyKey;
+        this.requestHash = requestHash;
         this.status = "PROCESSING";
+    }
+
+    static void validateClaim(String userId, String idempotencyKey, String requestHash) {
+        requireText(userId, "userId");
+        requireText(idempotencyKey, "idempotencyKey");
+        requireHash(requestHash);
     }
 
     public Long getId() { return id; }
@@ -78,6 +85,9 @@ public class IdempotencyRecord {
     private static String requireText(String value, String field) {
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException(field + " must not be blank");
+        }
+        if (value.length() > 100) {
+            throw new IllegalArgumentException(field + " must be at most 100 characters");
         }
         return value;
     }

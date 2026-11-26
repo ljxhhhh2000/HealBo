@@ -3,11 +3,14 @@ package com.healbo.booking;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Base64;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.security.access.AccessDeniedException;
 
 class PreviewTokenServiceTest {
@@ -91,21 +94,103 @@ class PreviewTokenServiceTest {
             .hasMessageContaining("签名");
     }
 
-    @Test
-    void rejectsValidlySignedMalformedPayload() {
-        String payload = Base64.getUrlEncoder().withoutPadding().encodeToString(
-            "{\"patientId\":\"patient-1\",\"scheduleId\":\"not-a-number\"}".getBytes());
-        PreviewTokenService signingService = new PreviewTokenService(
-            "test-secret",
-            Clock.fixed(Instant.parse("2026-11-24T10:00:00Z"), ZoneOffset.UTC)
-        ) {
-            @Override
-            String sign(String value) {
-                return super.sign(value);
-            }
-        };
+    @ParameterizedTest
+    @ValueSource(strings = {".", "..."})
+    void rejectsTrailingTokenSeparators(String separator) {
+        String token = service.issue("patient-1", 42L);
 
-        assertThatThrownBy(() -> signingService.parse(payload + "." + signingService.sign(payload)))
+        assertThatThrownBy(() -> service.parse(token + separator))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("格式");
+    }
+
+    @Test
+    void rejectsPaddedPayloadEvenWithMatchingSignature() {
+        String canonicalPayload = encode(
+            "{\"patientId\":\"patient-1\",\"scheduleId\":42,\"expiresAtEpochSecond\":1795515000} ");
+        String paddedPayload = withPadding(canonicalPayload);
+
+        assertThatThrownBy(() -> service.parse(paddedPayload + "." + service.sign(paddedPayload)))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("格式");
+    }
+
+    @Test
+    void rejectsPaddedSignatureEvenWithMatchingHmacBytes() {
+        String token = service.issue("patient-1", 42L);
+        String[] parts = token.split("\\.");
+        String paddedSignature = withPadding(parts[1]);
+
+        assertThatThrownBy(() -> service.parse(parts[0] + "." + paddedSignature))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("签名");
+    }
+
+    @Test
+    void rejectsNonCanonicalPayloadEvenWithMatchingSignature() {
+        String payloadJson = "{\"patientId\":\"patient-1\",\"scheduleId\":42,"
+            + "\"expiresAtEpochSecond\":1795515000}";
+        String canonicalPayload = encode(payloadJson);
+        while (canonicalPayload.length() % 4 == 0 || canonicalPayload.length() % 4 == 1) {
+            payloadJson += " ";
+            canonicalPayload = encode(payloadJson);
+        }
+        String nonCanonicalPayload = withNonZeroUnusedBits(canonicalPayload);
+
+        assertThatThrownBy(() -> service.parse(
+            nonCanonicalPayload + "." + service.sign(nonCanonicalPayload)))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("格式");
+    }
+
+    @Test
+    void rejectsNonCanonicalSignatureWithMatchingHmacBytes() {
+        String token = service.issue("patient-1", 42L);
+        String[] parts = token.split("\\.");
+        String nonCanonicalSignature = withNonZeroUnusedBits(parts[1]);
+
+        assertThatThrownBy(() -> service.parse(parts[0] + "." + nonCanonicalSignature))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("签名");
+    }
+
+    @Test
+    void rejectsValidlySignedNumericStringScheduleId() {
+        String token = signedPayload("{\"patientId\":\"patient-1\",\"scheduleId\":\"42\","
+            + "\"expiresAtEpochSecond\":1795515000}");
+
+        assertThatThrownBy(() -> service.parse(token))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("格式");
+    }
+
+    @Test
+    void rejectsCorrectlySignedFractionalScheduleId() {
+        String token = signedPayload("{\"patientId\":\"patient-1\",\"scheduleId\":42.9,"
+            + "\"expiresAtEpochSecond\":1795515000}");
+
+        assertThatThrownBy(() -> service.parse(token))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("格式");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"9223372036854775808", "-9223372036854775809"})
+    void rejectsCorrectlySignedScheduleIdOutsideLongRange(String scheduleId) {
+        String token = signedPayload("{\"patientId\":\"patient-1\",\"scheduleId\":" + scheduleId
+            + ",\"expiresAtEpochSecond\":1795515000}");
+
+        assertThatThrownBy(() -> service.parse(token))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("格式");
+    }
+
+    @Test
+    void rejectsCorrectlySignedFractionalExpiry() {
+        String token = signedPayload("{\"patientId\":\"patient-1\",\"scheduleId\":42,"
+            + "\"expiresAtEpochSecond\":1795515001.9}");
+
+        assertThatThrownBy(() -> service.parse(token))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("格式");
     }
@@ -126,5 +211,27 @@ class PreviewTokenServiceTest {
         assertThat(service.parse(token, "patient-1"))
             .isEqualTo(new PreviewTokenPayload(
                 "patient-1", 42L, Instant.parse("2026-11-24T10:10:00Z")));
+    }
+
+    private String signedPayload(String payloadJson) {
+        String payload = encode(payloadJson);
+        return payload + "." + service.sign(payload);
+    }
+
+    private static String encode(String value) {
+        return Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(value.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String withPadding(String value) {
+        return value + "=".repeat((4 - value.length() % 4) % 4);
+    }
+
+    private static String withNonZeroUnusedBits(String value) {
+        String alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        int lastIndex = value.length() - 1;
+        char lastCharacter = value.charAt(lastIndex);
+        int nextCharacter = alphabet.indexOf(lastCharacter) + 1;
+        return value.substring(0, lastIndex) + alphabet.charAt(nextCharacter);
     }
 }
