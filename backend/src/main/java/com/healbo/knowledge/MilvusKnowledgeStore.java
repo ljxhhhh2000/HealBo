@@ -8,7 +8,9 @@ import io.milvus.v2.common.ConsistencyLevel;
 import io.milvus.v2.common.DataType;
 import io.milvus.v2.common.IndexParam;
 import io.milvus.v2.service.collection.request.CreateCollectionReq;
+import io.milvus.v2.service.collection.request.DescribeCollectionReq;
 import io.milvus.v2.service.collection.request.HasCollectionReq;
+import io.milvus.v2.service.collection.response.DescribeCollectionResp;
 import io.milvus.v2.service.vector.request.DeleteReq;
 import io.milvus.v2.service.vector.request.SearchReq;
 import io.milvus.v2.service.vector.request.UpsertReq;
@@ -154,6 +156,7 @@ public class MilvusKnowledgeStore implements AutoCloseable {
         if (Boolean.TRUE.equals(milvus.hasCollection(HasCollectionReq.builder()
             .collectionName(collectionName)
             .build()))) {
+            validateExistingCollection(milvus);
             return;
         }
         milvus.createCollection(CreateCollectionReq.builder()
@@ -168,6 +171,24 @@ public class MilvusKnowledgeStore implements AutoCloseable {
             .enableDynamicField(true)
             .consistencyLevel(ConsistencyLevel.STRONG)
             .build());
+    }
+
+    private void validateExistingCollection(MilvusClientV2 milvus) {
+        DescribeCollectionResp description = milvus.describeCollection(DescribeCollectionReq.builder()
+            .collectionName(collectionName)
+            .build());
+        CreateCollectionReq.CollectionSchema schema = description == null ? null : description.getCollectionSchema();
+        CreateCollectionReq.FieldSchema vectorField = schema == null ? null : schema.getField(VECTOR_FIELD);
+        if (vectorField == null || vectorField.getDimension() == null) {
+            throw new IllegalStateException("Milvus collection '" + collectionName
+                + "' is missing vector field '" + VECTOR_FIELD + "' or its dimension");
+        }
+        if (vectorField.getDimension() != dimension) {
+            throw new IllegalStateException("Milvus collection '" + collectionName
+                + "' vector field '" + VECTOR_FIELD + "' has dimension " + vectorField.getDimension()
+                + ", but configured embedding dimension is " + dimension
+                + ". Recreate and reindex the collection before starting the API.");
+        }
     }
 
     public record VectorMatch(String chunkId, double score) {}

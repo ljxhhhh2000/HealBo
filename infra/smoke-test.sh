@@ -7,22 +7,39 @@ set -euo pipefail
 MAX_ATTEMPTS="${SMOKE_MAX_ATTEMPTS:-30}"
 RETRY_DELAY_SECONDS="${SMOKE_RETRY_DELAY_SECONDS:-2}"
 BASE_URL="${HEALBO_BASE_URL:-http://localhost:5173}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TMP_DIR="$(mktemp -d)"
 RESPONSE_FILE="$TMP_DIR/response.json"
 RESPONSE_BODY=""
 KNOWLEDGE_ID=""
+FIXTURE_SOURCE_PREFIX=""
 LAST_CSRF_TOKEN=""
 ADMIN_CSRF_TOKEN=""
 CURL=(curl --silent --show-error --connect-timeout 2 --max-time 10)
 
 cleanup() {
   local status=$?
+  local remaining matched_id found=0
+  local object_pattern
   trap - EXIT
-  if [[ -n "$KNOWLEDGE_ID" && -f "${ADMIN_COOKIES:-}" ]]; then
-    if request 'Synthetic knowledge archive' 200 POST \
-      "$BASE_URL/api/admin/knowledge/$KNOWLEDGE_ID/archive" \
-      "$ADMIN_COOKIES" '' "$ADMIN_CSRF_TOKEN"; then
-      require_contains 'Synthetic knowledge archive' '"status":"ARCHIVED"' || status=1
+  if [[ -n "$FIXTURE_SOURCE_PREFIX" && -f "${ADMIN_COOKIES:-}" ]]; then
+    if [[ -n "$KNOWLEDGE_ID" ]]; then
+      archive_synthetic_knowledge "$KNOWLEDGE_ID" || status=1
+    elif request 'Synthetic knowledge lookup by source prefix' 200 GET \
+      "$BASE_URL/api/admin/knowledge" "$ADMIN_COOKIES"; then
+      remaining="$RESPONSE_BODY"
+      object_pattern='\{[^{}]*"id"[[:space:]]*:[[:space:]]*([0-9]+)[^{}]*"sourceName"[[:space:]]*:[[:space:]]*"'"$FIXTURE_SOURCE_PREFIX"'[^"]+"[^{}]*\}'
+      while [[ "$remaining" =~ $object_pattern ]]; do
+        matched_id="${BASH_REMATCH[1]}"
+        remaining="${remaining#*"${BASH_REMATCH[0]}"}"
+        found=1
+        archive_synthetic_knowledge "$matched_id" || status=1
+      done
+      if ((found == 0)); then
+        printf 'Synthetic knowledge cleanup -> FAIL (source prefix %s not found)\n' \
+          "$FIXTURE_SOURCE_PREFIX" >&2
+        status=1
+      fi
     else
       status=1
     fi
@@ -130,6 +147,17 @@ request_multipart() {
   printf '%s -> PASS (HTTP %s)\n' "$name" "$status"
 }
 
+archive_synthetic_knowledge() {
+  local knowledge_id="$1"
+  if request 'Synthetic knowledge archive' 200 POST \
+    "$BASE_URL/api/admin/knowledge/$knowledge_id/archive" \
+    "$ADMIN_COOKIES" '' "$ADMIN_CSRF_TOKEN"; then
+    require_contains 'Synthetic knowledge archive' '"status":"ARCHIVED"'
+  else
+    return 1
+  fi
+}
+
 require_contains() {
   local name="$1"
   local expected="$2"
@@ -159,6 +187,20 @@ json_number_field() {
   fi
   printf 'Could not read JSON number field %s from: %s\n' "$field" "$RESPONSE_BODY" >&2
   return 1
+}
+
+mock_stats() {
+  RESPONSE_BODY="$(docker compose -f "$SCRIPT_DIR/docker-compose.yml" exec -T healbo-mock-model \
+    node -e "fetch('http://127.0.0.1:3000/__stats').then(async r=>{if(!r.ok)process.exit(1);process.stdout.write(await r.text())}).catch(()=>process.exit(1))")"
+}
+
+require_stat_equals() {
+  local name="$1"
+  local field="$2"
+  local expected="$3"
+  mock_stats
+  require_contains "$name" "\"$field\":$expected"
+  printf '%s -> PASS (%s=%s)\n' "$name" "$field" "$expected"
 }
 
 login() {
@@ -192,7 +234,13 @@ request 'Admin /me' 200 GET "$BASE_URL/api/me" "$ADMIN_COOKIES"
 require_contains 'Admin /me' '"username":"admin01"'
 require_contains 'Admin /me' '"ADMIN"'
 
-FIXTURE_NAME="healbo-smoke-$$-$(date +%s).md"
+mock_stats
+CHAT_COUNT_BEFORE_INDEX="$(json_number_field chatCompletionCount)"
+EMBEDDING_COUNT_BEFORE_INDEX="$(json_number_field embeddingCount)"
+SENSITIVE_COUNT_BEFORE_INDEX="$(json_number_field sensitiveInputDetectionCount)"
+
+FIXTURE_SOURCE_PREFIX="healbo-smoke-$$-"
+FIXTURE_NAME="$FIXTURE_SOURCE_PREFIX$(date +%s).md"
 FIXTURE_FILE="$TMP_DIR/$FIXTURE_NAME"
 printf '# 合成 smoke 就诊资料\n\n医院门诊挂号时间为工作日 9:00 至 17:00。本资料仅用于自动化验证。\n' > "$FIXTURE_FILE"
 request_multipart 'Admin synthetic knowledge upload' 201 \
@@ -205,6 +253,16 @@ request 'Admin synthetic knowledge approve/index' 200 POST \
   "$BASE_URL/api/admin/knowledge/$KNOWLEDGE_ID/approve" \
   "$ADMIN_COOKIES" '' "$ADMIN_CSRF_TOKEN"
 require_contains 'Admin synthetic knowledge approve/index' '"status":"APPROVED"'
+require_stat_equals 'Mock indexing leaves chat count unchanged' chatCompletionCount "$CHAT_COUNT_BEFORE_INDEX"
+require_stat_equals 'Mock indexing detects no sensitive input' sensitiveInputDetectionCount "$SENSITIVE_COUNT_BEFORE_INDEX"
+mock_stats
+EMBEDDING_COUNT_AFTER_INDEX="$(json_number_field embeddingCount)"
+if ((EMBEDDING_COUNT_AFTER_INDEX <= EMBEDDING_COUNT_BEFORE_INDEX)); then
+  printf 'Mock indexing embedding count -> FAIL (expected an increase)\n' >&2
+  exit 1
+fi
+printf 'Mock indexing embedding count -> PASS (%s -> %s)\n' \
+  "$EMBEDDING_COUNT_BEFORE_INDEX" "$EMBEDDING_COUNT_AFTER_INDEX"
 
 login 'Patient' 'patient01' 'Patient@123' "$PATIENT_COOKIES"
 PATIENT_CSRF_TOKEN="$LAST_CSRF_TOKEN"
@@ -240,9 +298,16 @@ require_contains 'Patient hospital question with citation' '[1]'
 require_contains 'Patient hospital question with citation' '"sources":[{'
 require_contains 'Patient hospital question with citation' 'synthetic smoke knowledge'
 
+mock_stats
+CHAT_COUNT_BEFORE_SENSITIVE="$(json_number_field chatCompletionCount)"
+SENSITIVE_COUNT_BEFORE_SENSITIVE="$(json_number_field sensitiveInputDetectionCount)"
 request 'Patient sensitive identifiers are redacted' 200 POST \
   "$BASE_URL/api/chat/sessions/$CONVERSATION_ID/messages" "$PATIENT_COOKIES" \
   "@$TMP_DIR/sensitive-question.json" "$PATIENT_CSRF_TOKEN"
+require_stat_equals 'Mock records the sanitized chat completion' chatCompletionCount \
+  "$((CHAT_COUNT_BEFORE_SENSITIVE + 1))"
+require_stat_equals 'Mock sees no sensitive input after backend sanitization' sensitiveInputDetectionCount \
+  "$SENSITIVE_COUNT_BEFORE_SENSITIVE"
 request 'Patient persisted sanitized conversation' 200 GET \
   "$BASE_URL/api/chat/sessions/$CONVERSATION_ID" "$PATIENT_COOKIES"
 require_contains 'Patient sensitive identifiers are redacted' '[手机号已隐藏]'
@@ -263,12 +328,16 @@ if [[ "$RESPONSE_BODY" == *13800138000* || "$RESPONSE_BODY" == *1101011990010100
   exit 1
 fi
 
+mock_stats
+CHAT_COUNT_BEFORE_EMERGENCY="$(json_number_field chatCompletionCount)"
 request 'Patient emergency symptom triage' 200 POST "$BASE_URL/api/triage/evaluate" \
   "$PATIENT_COOKIES" "@$TMP_DIR/emergency-triage.json" "$PATIENT_CSRF_TOKEN"
 require_contains 'Patient emergency symptom triage' '"requiresEmergencyCare":true'
 require_contains 'Patient emergency symptom triage' '"urgency":"EMERGENCY"'
 require_contains 'Patient emergency symptom triage' '120'
 require_contains 'Patient emergency symptom triage' '不要继续自助挂号'
+require_stat_equals 'Mock emergency triage makes no chat completion call' chatCompletionCount \
+  "$CHAT_COUNT_BEFORE_EMERGENCY"
 
 request 'Patient denied admin account API' 403 GET \
   "$BASE_URL/api/admin/accounts" "$PATIENT_COOKIES"

@@ -25,6 +25,19 @@ test('embedding has exactly 1536 finite normalized dimensions', () => {
   assert.ok(Math.abs(magnitude - 1) < 1e-10);
 });
 
+test('zero-magnitude feature cancellation returns an exact deterministic unit vector', () => {
+  const expected = [1, ...new Array(DIMENSION - 1).fill(0)];
+  assert.deepEqual(createEmbedding('token64 token163'), expected);
+  assert.deepEqual(createEmbedding('token163 token64'), expected);
+  for (const input of ['token64 token163', 'token163 token64', '', '   ', '！！！']) {
+    const vector = createEmbedding(input);
+    assert.equal(vector.length, DIMENSION);
+    assert.ok(vector.every(Number.isFinite));
+    const magnitude = Math.sqrt(vector.reduce((sum, value) => sum + value * value, 0));
+    assert.ok(Math.abs(magnitude - 1) < 1e-10);
+  }
+});
+
 test('embedding is deterministic across calls and different inputs differ', () => {
   assert.deepEqual(createEmbedding('医院挂号'), createEmbedding('医院挂号'));
   assert.notDeepEqual(createEmbedding('医院挂号'), createEmbedding('急诊安排'));
@@ -46,6 +59,22 @@ test('embedding endpoint returns OpenAI-compatible ordered batch data', async ()
   assert.deepEqual(body.data[0].embedding, createEmbedding('医院挂号'));
   assert.ok(Number.isInteger(body.usage.prompt_tokens));
   assert.equal(body.usage.total_tokens, body.usage.prompt_tokens);
+});
+
+test('embedding endpoint returns a finite unit vector when token features cancel', async () => {
+  const response = await fetch(`${baseUrl}/v1/embeddings`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'mock-embedding', input: 'token64 token163' })
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  const vector = body.data[0].embedding;
+  assert.equal(vector.length, DIMENSION);
+  assert.ok(vector.every(Number.isFinite));
+  assert.deepEqual(vector, [1, ...new Array(DIMENSION - 1).fill(0)]);
+  const magnitude = Math.sqrt(vector.reduce((sum, value) => sum + value * value, 0));
+  assert.ok(Math.abs(magnitude - 1) < 1e-10);
 });
 
 test('chat completion has OpenAI-compatible response shape', () => {
@@ -150,6 +179,59 @@ test('chat endpoint serves the same response contract over HTTP', async () => {
   const body = await response.json();
   assert.equal(body.object, 'chat.completion');
   assert.equal(body.choices[0].message.role, 'assistant');
+});
+
+test('stats expose only aggregate successful calls and sensitive-input detections', async () => {
+  const initial = await (await fetch(`${baseUrl}/__stats`)).json();
+  assert.deepEqual(Object.keys(initial).sort(), [
+    'chatCompletionCount', 'embeddingCount', 'sensitiveInputDetectionCount'
+  ]);
+
+  const sensitive = await fetch(`${baseUrl}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ messages: [{ role: 'user', content: '电话13900000000 身份证110101199001010000' }] })
+  });
+  assert.equal(sensitive.status, 200);
+  const afterSensitive = await (await fetch(`${baseUrl}/__stats`)).json();
+  assert.equal(afterSensitive.chatCompletionCount, initial.chatCompletionCount + 1);
+  assert.equal(afterSensitive.embeddingCount, initial.embeddingCount);
+  assert.equal(afterSensitive.sensitiveInputDetectionCount, initial.sensitiveInputDetectionCount + 1);
+
+  const sanitized = await fetch(`${baseUrl}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ messages: [{ role: 'user', content: '电话[手机号已隐藏] 身份证[身份证号已隐藏]' }] })
+  });
+  assert.equal(sanitized.status, 200);
+  const embedding = await fetch(`${baseUrl}/v1/embeddings`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'mock-embedding', input: '医院挂号' })
+  });
+  assert.equal(embedding.status, 200);
+  const final = await (await fetch(`${baseUrl}/__stats`)).json();
+  assert.deepEqual(final, {
+    chatCompletionCount: afterSensitive.chatCompletionCount + 1,
+    embeddingCount: afterSensitive.embeddingCount + 1,
+    sensitiveInputDetectionCount: afterSensitive.sensitiveInputDetectionCount
+  });
+});
+
+test('chat treats multipart text content exactly like string content for retrieval', () => {
+  const prompt = '医院挂号时间？';
+  const context = 'Answer using the following information:\n工作日 9:00 至 17:00 可挂号。';
+  const stringAnswer = createChatCompletion({
+    messages: [{ role: 'user', content: `${prompt}\n\n${context}` }]
+  });
+  for (const content of [
+    [{ type: 'text', text: `${prompt}\n\n${context}` }],
+    [{ type: 'text', text: `${prompt}\n` }, { type: 'text', text: context }]
+  ]) {
+    const multipartAnswer = createChatCompletion({ messages: [{ role: 'user', content }] });
+    assert.equal(multipartAnswer.choices[0].message.content, stringAnswer.choices[0].message.content);
+    assert.match(multipartAnswer.choices[0].message.content, /\[1\]/);
+  }
 });
 
 test('server rejects malformed JSON, unsupported routes, and streaming', async () => {

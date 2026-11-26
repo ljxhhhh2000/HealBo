@@ -3,6 +3,25 @@ import { pathToFileURL } from 'node:url';
 import { createChatCompletion, createEmbeddingResponse } from './model.mjs';
 
 const MAX_BODY_BYTES = 1_048_576;
+const PHONE_PATTERN = /(?<!\d)1[3-9]\d{9}(?!\d)/;
+const ID_PATTERN = /(?<!\d)\d{17}[\dXx](?!\d)/;
+
+function containsSensitiveInput(value) {
+  const pending = [value];
+  while (pending.length > 0) {
+    const current = pending.pop();
+    if (typeof current === 'string') {
+      if (PHONE_PATTERN.test(current) || ID_PATTERN.test(current)) {
+        return true;
+      }
+    } else if (current && typeof current === 'object') {
+      for (const nested of Object.values(current)) {
+        pending.push(nested);
+      }
+    }
+  }
+  return false;
+}
 
 function sendJson(response, status, body) {
   const payload = JSON.stringify(body);
@@ -33,9 +52,18 @@ async function readJson(request) {
 }
 
 export function createMockModelServer() {
+  const stats = {
+    chatCompletionCount: 0,
+    embeddingCount: 0,
+    sensitiveInputDetectionCount: 0
+  };
   return createServer(async (request, response) => {
     try {
       const pathname = new URL(request.url, 'http://localhost').pathname;
+      if (request.method === 'GET' && pathname === '/__stats') {
+        sendJson(response, 200, stats);
+        return;
+      }
       if (request.method === 'GET' && pathname === '/health') {
         sendJson(response, 200, { status: 'ok', synthetic: true });
         return;
@@ -53,15 +81,22 @@ export function createMockModelServer() {
         return;
       }
       const body = await readJson(request);
+      if (containsSensitiveInput(body)) {
+        stats.sensitiveInputDetectionCount += 1;
+      }
       if (pathname === '/v1/embeddings') {
-        sendJson(response, 200, createEmbeddingResponse(body));
+        const result = createEmbeddingResponse(body);
+        stats.embeddingCount += 1;
+        sendJson(response, 200, result);
         return;
       }
       if (body.stream === true) {
         sendError(response, 400, 'Streaming is not supported by the local synthetic mock');
         return;
       }
-      sendJson(response, 200, createChatCompletion(body));
+      const completion = createChatCompletion(body);
+      stats.chatCompletionCount += 1;
+      sendJson(response, 200, completion);
     } catch (error) {
       if (error instanceof SyntaxError) {
         sendError(response, 400, 'Malformed JSON request body');

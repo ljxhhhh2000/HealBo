@@ -35,6 +35,12 @@ export function createEmbedding(input) {
     vector[index] += sign;
   }
   const magnitude = Math.sqrt(vector.reduce((sum, value) => sum + value * value, 0));
+  if (!Number.isFinite(magnitude) || magnitude === 0) {
+    // Hash collisions can cancel every feature. Always return a deterministic
+    // unit vector rather than NaN/null, including for token-free input.
+    vector[0] = 1;
+    return vector;
+  }
   return vector.map((value) => value / magnitude);
 }
 
@@ -52,7 +58,7 @@ function messageText(message) {
 }
 
 function latestUserText(messages) {
-  return [...messages].reverse().find((message) => message.role === 'user')?.content ?? '';
+  return messageText([...messages].reverse().find((message) => message.role === 'user') ?? {});
 }
 
 function retrievedContexts(userText) {
