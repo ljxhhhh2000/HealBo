@@ -54,6 +54,19 @@ public class AppointmentService {
             String traceId
     ) {
         String requestHash = HashUtils.sha256(patientId + ":" + previewToken);
+        IdempotencyRecord completed = idempotencyRepository
+            .findCompletedByUserIdAndIdempotencyKey(patientId, idempotencyKey)
+            .orElse(null);
+        if (completed != null) {
+            if (!completed.getRequestHash().equals(requestHash)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "幂等键内容不一致");
+            }
+            return JsonUtils.read(completed.getResponseJson(), AppointmentView.class);
+        }
+        if (bookingSafetyService.isEmergencyBlocked(patientId)) {
+            throw new EmergencyCareRequiredException();
+        }
+
         idempotencyRepository.insertIfAbsent(patientId, idempotencyKey, requestHash);
         IdempotencyRecord record = idempotencyRepository
             .findByUserIdAndIdempotencyKey(patientId, idempotencyKey)
@@ -68,9 +81,6 @@ public class AppointmentService {
         }
         if (!"PROCESSING".equals(record.getStatus())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "幂等请求状态无效");
-        }
-        if (bookingSafetyService.isEmergencyBlocked(patientId)) {
-            throw new EmergencyCareRequiredException();
         }
 
         PreviewTokenPayload preview;

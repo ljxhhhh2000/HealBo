@@ -112,9 +112,12 @@ class AppointmentServiceTest {
         assertThat(savedAudit.getValue().getTraceId()).isEqualTo("trace-1");
         assertThat(savedAudit.getValue().getResult()).isEqualTo("SUCCESS");
 
-        var order = inOrder(idempotency, schedules, appointments, audit);
+        var order = inOrder(idempotency, safety, schedules, appointments, audit);
+        order.verify(idempotency).findCompletedByUserIdAndIdempotencyKey("p1", "key-1");
+        order.verify(safety).isEmergencyBlocked("p1");
         order.verify(idempotency).insertIfAbsent("p1", "key-1",
             "a5508ca9ea6e9113613ee09d276dbbc9a3e201bba4914d9b0cca3a8fb057ce9e");
+        order.verify(idempotency).findByUserIdAndIdempotencyKey("p1", "key-1");
         order.verify(schedules).lockById(1L);
         order.verify(appointments).findByActiveBookingKey("p1:1");
         order.verify(appointments).saveAndFlush(any(Appointment.class));
@@ -132,12 +135,15 @@ class AppointmentServiceTest {
         IdempotencyRecord record = new IdempotencyRecord("p1", "key-1",
             HashUtils.sha256("p1:token"));
         record.complete(42L, JsonUtils.write(original));
-        when(idempotency.findByUserIdAndIdempotencyKey("p1", "key-1"))
+        when(idempotency.findCompletedByUserIdAndIdempotencyKey("p1", "key-1"))
             .thenReturn(Optional.of(record));
 
         AppointmentView replay = service.create("p1", "token", "key-1", "trace-2");
 
         assertThat(replay).isEqualTo(original);
+        verify(idempotency).findCompletedByUserIdAndIdempotencyKey("p1", "key-1");
+        verify(idempotency, never()).findByUserIdAndIdempotencyKey(any(), any());
+        verify(idempotency, never()).insertIfAbsent(any(), any(), any());
         verifyNoInteractions(tokens, safety, schedules, appointments, audit);
         verify(idempotency, never()).save(any());
     }
@@ -145,7 +151,8 @@ class AppointmentServiceTest {
     @Test
     void rejectsIdempotencyKeyReuseWithDifferentContent() {
         IdempotencyRecord record = new IdempotencyRecord("p1", "key-1", "a".repeat(64));
-        when(idempotency.findByUserIdAndIdempotencyKey("p1", "key-1"))
+        record.complete(42L, "{}");
+        when(idempotency.findCompletedByUserIdAndIdempotencyKey("p1", "key-1"))
             .thenReturn(Optional.of(record));
 
         assertThatThrownBy(() -> service.create("p1", "different-token", "key-1", "trace-1"))
@@ -166,6 +173,7 @@ class AppointmentServiceTest {
             .satisfies(error -> assertThat(((ApiErrorCoded) error).errorCode())
                 .isEqualTo("EMERGENCY_CARE_REQUIRED"));
         verifyNoInteractions(tokens, schedules, appointments, audit);
+        verify(idempotency, never()).insertIfAbsent(any(), any(), any());
     }
 
     @Test

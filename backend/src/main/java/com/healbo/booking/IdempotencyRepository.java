@@ -9,6 +9,12 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface IdempotencyRepository extends JpaRepository<IdempotencyRecord, Long> {
+    @Query("SELECT record FROM IdempotencyRecord record " +
+        "WHERE record.userId = :userId AND record.idempotencyKey = :key " +
+        "AND record.status = 'COMPLETED'")
+    Optional<IdempotencyRecord> findCompletedByUserIdAndIdempotencyKey(
+        @Param("userId") String userId, @Param("key") String key);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<IdempotencyRecord> findByUserIdAndIdempotencyKey(String userId, String key);
 

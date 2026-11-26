@@ -4,7 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyIterable;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -56,10 +59,12 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.server.ResponseStatusException;
 import org.testcontainers.containers.MongoDBContainer;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -100,6 +105,9 @@ class BookingFailureIT {
 
     @Autowired
     private AppointmentRepository appointmentRepository;
+
+    @MockitoSpyBean
+    private IdempotencyRepository idempotencies;
 
     @Autowired
     private DepartmentRepository departments;
@@ -232,13 +240,71 @@ class BookingFailureIT {
 
         statistics.clear();
         assertEmergencyCareRequired(() -> appointments.create(patient, token, key, traceId()));
-        assertNoScheduleOrAppointmentActivity(statistics);
+        assertNoBookingWrites(statistics);
 
         assertThat(count("SELECT COUNT(*) FROM appointment WHERE patient_id = ?", patient)).isZero();
         assertThat(scheduleState(schedule.getId())).isEqualTo(new ScheduleState(0, "OPEN"));
         assertThat(count("SELECT COUNT(*) FROM idempotency_record WHERE user_id = ? AND idempotency_key = ?",
             patient, key)).isZero();
         assertThat(count("SELECT COUNT(*) FROM audit_log WHERE actor_id = ?", patient)).isZero();
+    }
+
+    @Test
+    void completedReplayReturnsStoredAppointmentAfterEmergencyTriageWithoutWrites() {
+        DoctorSchedule schedule = schedule(1);
+        String patient = patientId();
+        String token = tokens.issue(patient, schedule.getId());
+        String key = idempotencyKey();
+        AppointmentView booked = appointments.create(patient, token, key, traceId());
+        seedTriage(patient, true);
+        clearInvocations(idempotencies);
+        Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        statistics.clear();
+
+        AppointmentView replay = appointments.create(patient, token, key, traceId());
+
+        assertThat(replay.id()).isEqualTo(booked.id());
+        assertThat(replay.appointmentNo()).isEqualTo(booked.appointmentNo());
+        assertThat(replay.patientId()).isEqualTo(patient);
+        assertThat(replay.scheduleId()).isEqualTo(schedule.getId());
+        assertThat(replay.startsAt()).isEqualTo(booked.startsAt());
+        assertThat(replay.createdAt()).isEqualTo(booked.createdAt());
+        assertThat(replay.status()).isEqualTo(AppointmentStatus.CONFIRMED);
+        assertNoBookingWrites(statistics);
+        assertThat(appointmentRepository.findById(booked.id()).orElseThrow().getStatus())
+            .isEqualTo(AppointmentStatus.CONFIRMED);
+        assertThat(scheduleState(schedule.getId())).isEqualTo(new ScheduleState(1, "FULL"));
+        assertThat(count("SELECT COUNT(*) FROM idempotency_record WHERE user_id = ? AND status = 'COMPLETED'",
+            patient)).isEqualTo(1);
+    }
+
+    @Test
+    void completedReplayWithDifferentHashConflictsBeforeEmergencyTriage() {
+        DoctorSchedule firstSchedule = schedule(1);
+        DoctorSchedule secondSchedule = schedule(BOOKING_DATE, LocalTime.of(10, 0), 1);
+        String patient = patientId();
+        String firstToken = tokens.issue(patient, firstSchedule.getId());
+        String secondToken = tokens.issue(patient, secondSchedule.getId());
+        String key = idempotencyKey();
+        AppointmentView booked = appointments.create(patient, firstToken, key, traceId());
+        seedTriage(patient, true);
+        clearInvocations(idempotencies);
+        Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        statistics.clear();
+
+        assertThatThrownBy(() -> appointments.create(patient, secondToken, key, traceId()))
+            .isInstanceOf(ResponseStatusException.class)
+            .hasMessageContaining("幂等键内容不一致")
+            .satisfies(error -> assertThat(((ResponseStatusException) error).getStatusCode())
+                .isEqualTo(HttpStatus.CONFLICT));
+
+        assertNoBookingWrites(statistics);
+        assertThat(appointmentRepository.findById(booked.id()).orElseThrow().getScheduleId())
+            .isEqualTo(firstSchedule.getId());
+        assertThat(scheduleState(firstSchedule.getId())).isEqualTo(new ScheduleState(1, "FULL"));
+        assertThat(scheduleState(secondSchedule.getId())).isEqualTo(new ScheduleState(0, "OPEN"));
+        assertThat(count("SELECT COUNT(*) FROM idempotency_record WHERE user_id = ? AND status = 'COMPLETED'",
+            patient)).isEqualTo(1);
     }
 
     private void assertNoScheduleOrAppointmentActivity(Statistics statistics) {
@@ -249,6 +315,16 @@ class BookingFailureIT {
         assertThat(scheduleStatistics.getUpdateCount()).isZero();
         assertThat(appointmentStatistics.getInsertCount()).isZero();
         assertThat(appointmentStatistics.getUpdateCount()).isZero();
+    }
+
+    private void assertNoBookingWrites(Statistics statistics) {
+        assertNoScheduleOrAppointmentActivity(statistics);
+        var idempotencyStatistics = statistics.getEntityStatistics(IdempotencyRecord.class.getName());
+        assertThat(idempotencyStatistics.getInsertCount()).isZero();
+        assertThat(idempotencyStatistics.getUpdateCount()).isZero();
+        assertThat(statistics.getEntityStatistics(AuditLog.class.getName()).getInsertCount()).isZero();
+        verify(idempotencies, never()).insertIfAbsent(any(), any(), any());
+        verify(idempotencies, never()).save(any());
     }
 
     private void forceConversationOutage() {
@@ -270,8 +346,12 @@ class BookingFailureIT {
     }
 
     private DoctorSchedule schedule(int capacity) {
+        return schedule(BOOKING_DATE, START_TIME, capacity);
+    }
+
+    private DoctorSchedule schedule(LocalDate date, LocalTime startTime, int capacity) {
         return schedules.saveAndFlush(DoctorSchedule.open(
-            doctor.getId(), BOOKING_DATE, START_TIME, START_TIME.plusMinutes(30), capacity));
+            doctor.getId(), date, startTime, startTime.plusMinutes(30), capacity));
     }
 
     private ScheduleState scheduleState(Long scheduleId) {
