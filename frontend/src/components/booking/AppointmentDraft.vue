@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { Appointment, AppointmentPreview } from '../../types/booking'
 
 const props = withDefaults(defineProps<{
@@ -19,8 +19,34 @@ const emit = defineEmits<{
 
 const submitting = ref(false)
 const idempotencyKey = ref('')
-const expired = computed(() => !props.preview || Date.parse(props.preview.expiresAt) <= Date.now())
+const now = ref(Date.now())
+const maxTimerDelay = 2_147_483_647
+let expiryTimer: ReturnType<typeof setTimeout> | undefined
+const expired = computed(() => !props.preview || Date.parse(props.preview.expiresAt) <= now.value)
 const schedule = computed(() => props.preview?.schedule ?? props.appointment?.schedule ?? null)
+
+function clearExpiryTimer() {
+  if (expiryTimer !== undefined) clearTimeout(expiryTimer)
+  expiryTimer = undefined
+}
+
+function scheduleExpiry() {
+  if (!props.preview) return
+  const delay = Date.parse(props.preview.expiresAt) - now.value
+  if (!Number.isFinite(delay) || delay <= 0) return
+  expiryTimer = setTimeout(() => {
+    now.value = Date.now()
+    if (!expired.value) scheduleExpiry()
+  }, Math.min(delay, maxTimerDelay))
+}
+
+watch(() => props.preview?.expiresAt, () => {
+  clearExpiryTimer()
+  now.value = Date.now()
+  scheduleExpiry()
+}, { immediate: true })
+
+onBeforeUnmount(clearExpiryTimer)
 
 watch(() => props.preview?.previewToken, () => {
   idempotencyKey.value = ''

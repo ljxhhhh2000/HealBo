@@ -1,13 +1,22 @@
 // @vitest-environment jsdom
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { evaluateTriage, listConversations, loadConversation, sendMessage } from '../api/ai'
+import {
+  createConversation,
+  evaluateTriage,
+  listConversations,
+  loadConversation,
+  sendMessage
+} from '../api/ai'
 import { api } from '../api/http'
 import {
   createAppointment,
   createAppointmentPreview,
   listBookableSchedules
 } from '../api/booking'
+import AppointmentDraft from '../components/booking/AppointmentDraft.vue'
+import SchedulePicker from '../components/booking/SchedulePicker.vue'
+import ConversationList from '../components/chat/ConversationList.vue'
 import MessageComposer from '../components/chat/MessageComposer.vue'
 import ChatWorkspaceView from './ChatWorkspaceView.vue'
 
@@ -34,6 +43,12 @@ const conversation = {
   title: '合成咨询',
   createdAt: '2026-01-01T00:00:00Z',
   updatedAt: '2026-01-01T00:00:00Z'
+}
+const otherConversation = {
+  id: '507f1f77bcf86cd799439012',
+  title: '另一段合成咨询',
+  createdAt: '2026-01-02T00:00:00Z',
+  updatedAt: '2026-01-02T00:00:00Z'
 }
 const message = {
   id: 'message-1',
@@ -115,8 +130,35 @@ async function selectFirstSchedule(wrapper: ReturnType<typeof mountView>) {
   await rendered()
 }
 
+const sharedControlSelectors = [
+  'select[aria-label="预约科室"]',
+  'input[type="date"]',
+  '.query-button',
+  'button[aria-label="选择 09:00 号源"]',
+  '.conversation-item'
+]
+
+function expectSharedControlsDisabled(wrapper: ReturnType<typeof mountView>) {
+  for (const selector of sharedControlSelectors) {
+    expect(wrapper.get(selector).attributes('disabled'), selector).toBeDefined()
+  }
+  expect(buttonByText(wrapper, '新建对话').attributes('disabled')).toBeDefined()
+  expect(wrapper.get('textarea').attributes('disabled')).toBeDefined()
+  expect(buttonByText(wrapper, '发送').attributes('disabled')).toBeDefined()
+}
+
+function expectSharedControlsEnabled(wrapper: ReturnType<typeof mountView>) {
+  for (const selector of sharedControlSelectors) {
+    expect(wrapper.get(selector).attributes('disabled'), selector).toBeUndefined()
+  }
+  expect(buttonByText(wrapper, '新建对话').attributes('disabled')).toBeUndefined()
+  expect(wrapper.get('textarea').attributes('disabled')).toBeUndefined()
+  expect(buttonByText(wrapper, '发送').attributes('disabled')).toBeUndefined()
+}
+
 describe('ChatWorkspaceView loading', () => {
   beforeEach(() => {
+    vi.mocked(createConversation).mockReset()
     vi.mocked(listConversations).mockReset()
     vi.mocked(loadConversation).mockReset()
     vi.mocked(sendMessage).mockReset()
@@ -126,7 +168,8 @@ describe('ChatWorkspaceView loading', () => {
     vi.mocked(createAppointment).mockReset()
     vi.mocked(listBookableSchedules).mockReset()
 
-    vi.mocked(listConversations).mockResolvedValue([conversation])
+    vi.mocked(createConversation).mockResolvedValue(otherConversation)
+    vi.mocked(listConversations).mockResolvedValue([conversation, otherConversation])
     vi.mocked(loadConversation).mockResolvedValue({ conversation, messages: [message] })
     vi.mocked(sendMessage).mockResolvedValue({
       conversationId: conversation.id,
@@ -212,6 +255,53 @@ describe('ChatWorkspaceView loading', () => {
     expect(wrapper.text()).toContain('2026-11-27T01:00:00Z')
   })
 
+  it('locks all submission-competing controls and keeps the server result visible after success', async () => {
+    let resolveAppointment!: (value: typeof appointment) => void
+    vi.mocked(createAppointment).mockImplementation(() => new Promise((resolve) => {
+      resolveAppointment = resolve
+    }))
+    const wrapper = mountView()
+    await rendered()
+    await submitTriage(wrapper)
+    await selectFirstSchedule(wrapper)
+    const composer = wrapper.findComponent(MessageComposer)
+    composer.vm.$emit('update:modelValue', '预约提交期间的补充消息')
+    await rendered()
+
+    await wrapper.get('.confirm-button').trigger('click')
+    await rendered()
+
+    expect(createAppointment).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('.confirm-button').attributes('disabled')).toBeDefined()
+    expectSharedControlsDisabled(wrapper)
+
+    wrapper.findComponent(SchedulePicker).vm.$emit('select', schedule)
+    wrapper.findComponent(ConversationList).vm.$emit('select', otherConversation.id)
+    wrapper.findComponent(ConversationList).vm.$emit('create')
+    composer.vm.$emit('submit')
+    wrapper.findComponent(AppointmentDraft).vm.$emit('confirm', preview.previewToken, 'competing-key')
+    await rendered()
+
+    expect(createAppointment).toHaveBeenCalledTimes(1)
+    expect(createConversation).not.toHaveBeenCalled()
+    expect(loadConversation).not.toHaveBeenCalledWith(otherConversation.id)
+    expect(sendMessage).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('.conversation-item.active').text()).toContain('合成咨询')
+    expect(wrapper.text()).toContain('预约草案')
+    expect(wrapper.text()).toContain('09:00 - 09:30')
+
+    resolveAppointment(appointment)
+    await rendered()
+
+    expect(wrapper.text()).toContain('预约已确认')
+    expect(wrapper.text()).toContain('HB20261126SYNTHETIC0001')
+    expect(wrapper.text()).toContain('2026-11-27T01:00:00Z')
+    expect(wrapper.text()).not.toContain('预约草案')
+    expect(wrapper.text()).toContain('另一段合成咨询')
+    expect(wrapper.text()).toContain('09:00 - 09:30')
+    expectSharedControlsEnabled(wrapper)
+  })
+
   it('hides all booking actions for emergency triage', async () => {
     vi.mocked(evaluateTriage).mockResolvedValue({
       result: {
@@ -252,20 +342,32 @@ describe('ChatWorkspaceView loading', () => {
   })
 
   it('retains the draft and server token after a submission conflict', async () => {
-    vi.mocked(createAppointment).mockRejectedValue(new Error('号源已满或排班不可预约'))
+    let rejectAppointment!: (reason: Error) => void
+    vi.mocked(createAppointment).mockImplementation(() => new Promise((_, reject) => {
+      rejectAppointment = reject
+    }))
     const wrapper = mountView()
     await rendered()
     await submitTriage(wrapper)
     await selectFirstSchedule(wrapper)
+    wrapper.findComponent(MessageComposer).vm.$emit('update:modelValue', '预约失败后的补充消息')
+    await rendered()
     const confirmButton = wrapper.findAll('button').find((button) => button.text() === '确认并提交预约')
 
     await confirmButton!.trigger('click')
+    await rendered()
+    expectSharedControlsDisabled(wrapper)
+
+    rejectAppointment(new Error('号源已满或排班不可预约'))
     await rendered()
 
     expect(wrapper.get('.booking-error-alert').text()).toContain('号源已满或排班不可预约')
     expect(wrapper.text()).toContain('预约草案')
     expect(wrapper.text()).not.toContain('预约已确认')
-    expect(wrapper.findAll('button').some((button) => button.text() === '确认并提交预约')).toBe(true)
+    expect(wrapper.text()).toContain('09:00 - 09:30')
+    expect(wrapper.get('.conversation-item.active').text()).toContain('合成咨询')
+    expect(wrapper.get('.confirm-button').attributes('disabled')).toBeUndefined()
+    expectSharedControlsEnabled(wrapper)
   })
 
   it('ignores a preview that arrives after a new emergency triage result', async () => {

@@ -100,6 +100,33 @@ describe('AppointmentDraft', () => {
     expect(wrapper.emitted('confirm')).toBeUndefined()
   })
 
+  it('disables confirmation when the clock reaches expiresAt after mount', async () => {
+    const wrapper = mountDraft({
+      preview: { ...preview, expiresAt: '2026-11-26T09:00:01Z' }
+    })
+    await rendered()
+    expect(wrapper.get('button').attributes('disabled')).toBeUndefined()
+
+    vi.advanceTimersByTime(1_000)
+    await rendered()
+
+    expect(wrapper.get('button').attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('预览已过期')
+    await wrapper.get('button').trigger('click')
+    expect(wrapper.emitted('confirm')).toBeUndefined()
+  })
+
+  it('cleans up the draft expiry timer on unmount', async () => {
+    expect(vi.getTimerCount()).toBe(0)
+    const wrapper = mountDraft()
+    await rendered()
+    expect(vi.getTimerCount()).toBe(1)
+
+    wrapper.unmount()
+
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('shows submission errors while retaining the draft for an explicit retry', async () => {
     const wrapper = mountDraft({ error: '号源已满或排班不可预约' })
     await rendered()

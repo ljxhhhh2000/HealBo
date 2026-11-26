@@ -62,6 +62,18 @@ describe('SchedulePicker', () => {
     expect(wrapper.emitted('select')?.at(-1)).toEqual([schedule])
   })
 
+  it('does not query schedules while disabled', async () => {
+    const wrapper = mount(SchedulePicker, {
+      props: { departments, departmentId: 3, disabled: true }
+    })
+
+    await wrapper.get('button').trigger('click')
+
+    expect(listBookableSchedules).not.toHaveBeenCalled()
+    expect(wrapper.get('select').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('input[type="date"]').attributes('disabled')).toBeDefined()
+  })
+
   it('requires a department before querying', async () => {
     const wrapper = mountPicker(null)
     await query(wrapper)

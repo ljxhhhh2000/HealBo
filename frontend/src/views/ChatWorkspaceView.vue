@@ -65,7 +65,7 @@ async function refreshConversations() {
 }
 
 async function selectConversation(id: string) {
-  if (sending.value || loadingConversation.value || selectedId.value === id) return
+  if (sending.value || bookingSubmitting.value || loadingConversation.value || selectedId.value === id) return
   selectedId.value = id
   triageResult.value = null
   handoffMessage.value = ''
@@ -84,7 +84,7 @@ async function selectConversation(id: string) {
 }
 
 async function startConversation() {
-  if (creating.value || sending.value) return
+  if (creating.value || sending.value || bookingSubmitting.value) return
   creating.value = true
   errorMessage.value = ''
   try {
@@ -102,7 +102,7 @@ async function startConversation() {
 async function submitMessage() {
   const conversationId = selectedId.value
   const content = draft.value.trim()
-  if (!conversationId || !content || sending.value) return
+  if (!conversationId || !content || sending.value || bookingSubmitting.value) return
 
   sending.value = true
   errorMessage.value = ''
@@ -143,6 +143,7 @@ function resetBookingState() {
 }
 
 async function selectSchedule(schedule: BookingSchedule | null) {
+  if (bookingSubmitting.value) return
   const version = ++bookingRequestVersion
   const conversationId = selectedId.value
   appointmentPreview.value = null
@@ -210,6 +211,7 @@ onMounted(async () => {
       :selected-id="selectedId"
       :loading="loadingList"
       :creating="creating"
+      :disabled="bookingSubmitting"
       @select="selectConversation"
       @create="startConversation"
     />
@@ -235,7 +237,7 @@ onMounted(async () => {
       <MessageList :messages="messages" :loading="loadingConversation" :sending="sending" />
       <MessageComposer
         v-model="draft"
-        :disabled="!selectedId || loadingConversation"
+        :disabled="!selectedId || loadingConversation || bookingSubmitting"
         :sending="sending"
         @submit="submitMessage"
       />
@@ -268,7 +270,7 @@ onMounted(async () => {
           <SchedulePicker
             v-model:department-id="bookingDepartmentId"
             :departments="departments"
-            :disabled="sending || bookingLoading"
+            :disabled="sending || bookingLoading || bookingSubmitting"
             @select="selectSchedule"
           />
           <p v-if="bookingLoading" class="booking-status" role="status">正在生成预约草案…</p>

@@ -7,6 +7,7 @@ defineProps<{
   selectedId: string | null
   loading?: boolean
   creating?: boolean
+  disabled?: boolean
 }>()
 
 defineEmits<{
@@ -29,7 +30,7 @@ function formatTime(value: string) {
         <h2>咨询对话</h2>
         <p>{{ conversations.length }} 个对话</p>
       </div>
-      <el-button type="primary" :loading="creating" @click="$emit('create')">新建对话</el-button>
+      <el-button type="primary" :loading="creating" :disabled="disabled" @click="$emit('create')">新建对话</el-button>
     </div>
 
     <div v-loading="loading" class="list-body">
@@ -40,6 +41,7 @@ function formatTime(value: string) {
         class="conversation-item"
         :class="{ active: conversation.id === selectedId }"
         :aria-pressed="conversation.id === selectedId"
+        :disabled="disabled"
         @click="$emit('select', conversation.id)"
       >
         <span class="conversation-title">{{ conversation.title || '新对话' }}</span>
