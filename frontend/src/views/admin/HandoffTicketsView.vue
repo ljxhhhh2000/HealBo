@@ -103,7 +103,7 @@ onMounted(loadTickets)
               link
               :loading="resolvingId === row.id"
               :disabled="resolvingId !== null"
-              @click="resolve(row)"
+              @click="resolve(row as HandoffTicket)"
             >标记已处理</el-button>
             <span v-else class="muted">已处理</span>
           </template>

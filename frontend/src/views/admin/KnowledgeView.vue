@@ -239,14 +239,14 @@ onMounted(() => {
               type="primary"
               link
               :loading="actionLoading === row.id"
-              @click="approve(row)"
+              @click="approve(row as KnowledgeDocument)"
             >审核并索引</el-button>
             <el-button
               v-if="row.status !== 'ARCHIVED'"
               type="warning"
               link
               :disabled="actionLoading !== null"
-              @click="archive(row)"
+              @click="archive(row as KnowledgeDocument)"
             >归档</el-button>
             <span v-if="row.status === 'ARCHIVED'" class="muted">已归档</span>
           </template>

@@ -226,7 +226,7 @@ onMounted(loadAccounts)
               plain
               :loading="disablingId === row.id"
               :disabled="disablingId !== null"
-              @click="confirmDisable(row)"
+              @click="confirmDisable(row as TestAccount)"
             >
               禁用
             </el-button>
