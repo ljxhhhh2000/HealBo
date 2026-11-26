@@ -81,6 +81,7 @@ class AppointmentControllerTest {
         when(appointments.create("patient-current", "signed-token", "key-1", "trace-1"))
             .thenReturn(new AppointmentView(
                 42L, "HB20261124ABCDEF123456", "patient-current", 7L, schedule,
+                Instant.parse("2026-11-25T01:00:00Z"),
                 AppointmentStatus.CONFIRMED, Instant.parse("2026-11-24T01:00:00Z"), null));
 
         mvc.perform(post("/api/me/appointments")
@@ -92,7 +93,8 @@ class AppointmentControllerTest {
                 .with(csrf()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.id").value(42))
-            .andExpect(jsonPath("$.patientId").value("patient-current"));
+            .andExpect(jsonPath("$.patientId").value("patient-current"))
+            .andExpect(jsonPath("$.startsAt").value("2026-11-25T01:00:00Z"));
 
         verify(appointments).create("patient-current", "signed-token", "key-1", "trace-1");
     }
@@ -130,7 +132,8 @@ class AppointmentControllerTest {
         mvc.perform(get("/api/me/appointments").with(user(currentPatient())))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$[0].id").value(42))
-            .andExpect(jsonPath("$[0].patientId").value("patient-current"));
+            .andExpect(jsonPath("$[0].patientId").value("patient-current"))
+            .andExpect(jsonPath("$[0].startsAt").value("2026-11-25T01:00:00Z"));
 
         verify(appointments).list("patient-current");
     }
@@ -141,7 +144,8 @@ class AppointmentControllerTest {
 
         mvc.perform(get("/api/me/appointments/42").with(user(currentPatient())))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.appointmentNo").value("HB20261124ABCDEF123456"));
+            .andExpect(jsonPath("$.appointmentNo").value("HB20261124ABCDEF123456"))
+            .andExpect(jsonPath("$.startsAt").value("2026-11-25T01:00:00Z"));
 
         verify(appointments).get("patient-current", 42L);
     }
@@ -167,7 +171,8 @@ class AppointmentControllerTest {
                 .with(user(currentPatient()))
                 .with(csrf()))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.id").value(42));
+            .andExpect(jsonPath("$.id").value(42))
+            .andExpect(jsonPath("$.startsAt").value("2026-11-25T01:00:00Z"));
 
         verify(cancellations).cancel("patient-current", 42L, "key-1", "trace-1");
     }
@@ -302,6 +307,7 @@ class AppointmentControllerTest {
             2, 1, ScheduleStatus.FULL);
         return new AppointmentView(
             42L, "HB20261124ABCDEF123456", "patient-current", 7L, schedule,
+            Instant.parse("2026-11-25T01:00:00Z"),
             AppointmentStatus.CONFIRMED, Instant.parse("2026-11-24T01:00:00Z"), null);
     }
 

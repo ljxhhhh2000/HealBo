@@ -66,7 +66,7 @@ public class CancellationService {
             DoctorSchedule currentSchedule = doctorScheduleRepository
                 .findById(appointment.getScheduleId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "排班不存在"));
-            AppointmentView currentView = AppointmentView.from(appointment, currentSchedule);
+            AppointmentView currentView = AppointmentView.from(appointment, currentSchedule, clock.getZone());
             completeAndAudit(record, appointment, currentView, traceId);
             return currentView;
         }
@@ -86,7 +86,7 @@ public class CancellationService {
         schedule.decrementBookedCount();
         doctorScheduleRepository.saveAndFlush(schedule);
 
-        AppointmentView view = AppointmentView.from(appointment, schedule);
+        AppointmentView view = AppointmentView.from(appointment, schedule, clock.getZone());
         completeAndAudit(record, appointment, view, traceId);
         return view;
     }

@@ -28,6 +28,7 @@ class HashJsonUtilsTest {
             2, 1, ScheduleStatus.OPEN);
         AppointmentView view = new AppointmentView(
             42L, "HB20261124ABCDEF123456", "patient-1", 7L, schedule,
+            Instant.parse("2026-11-25T09:00:00Z"),
             AppointmentStatus.CONFIRMED, Instant.parse("2026-11-24T02:00:00Z"), null);
 
         AppointmentView restored = JsonUtils.read(JsonUtils.write(view), AppointmentView.class);

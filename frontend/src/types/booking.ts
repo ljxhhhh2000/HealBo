@@ -18,6 +18,7 @@ export interface Appointment {
   patientId: string
   scheduleId: number
   schedule: BookingSchedule
+  startsAt: string
   status: AppointmentStatus
   createdAt: string
   cancelledAt: string | null

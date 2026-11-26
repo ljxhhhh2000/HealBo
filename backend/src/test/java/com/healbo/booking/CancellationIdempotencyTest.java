@@ -55,6 +55,7 @@ class CancellationIdempotencyTest {
         AppointmentView view = service.cancel("p1", 42L, "key-1", "trace-1");
 
         assertThat(view.id()).isEqualTo(42L);
+        assertThat(view.startsAt()).isEqualTo(Instant.parse("2026-11-25T02:00:00Z"));
         assertThat(view.status()).isEqualTo(AppointmentStatus.CANCELLED);
         assertThat(view.cancelledAt()).isEqualTo(CLOCK.instant());
         assertThat(appointment.getActiveBookingKey()).isNull();
@@ -89,7 +90,7 @@ class CancellationIdempotencyTest {
         DoctorSchedule schedule = schedule();
         Appointment cancelled = appointment(schedule);
         cancelled.cancel(CLOCK.instant());
-        AppointmentView original = AppointmentView.from(cancelled, schedule);
+        AppointmentView original = AppointmentView.from(cancelled, schedule, CLOCK.getZone());
         IdempotencyRecord record = new IdempotencyRecord("p1", "key-1", REQUEST_HASH);
         record.complete(42L, JsonUtils.write(original));
         when(idempotency.findByUserIdAndIdempotencyKey("p1", "key-1"))
@@ -128,6 +129,7 @@ class CancellationIdempotencyTest {
         AppointmentView view = service.cancel("p1", 42L, "key-2", "trace-2");
 
         assertThat(view.status()).isEqualTo(AppointmentStatus.CANCELLED);
+        assertThat(view.startsAt()).isEqualTo(Instant.parse("2026-11-25T02:00:00Z"));
         assertThat(view.cancelledAt()).isEqualTo(CLOCK.instant().minusSeconds(60));
         assertThat(schedule.getBookedCount()).isZero();
         assertThat(record.getStatus()).isEqualTo("COMPLETED");

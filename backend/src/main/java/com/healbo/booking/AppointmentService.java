@@ -101,7 +101,7 @@ public class AppointmentService {
         schedule.incrementBookedCount();
         doctorScheduleRepository.saveAndFlush(schedule);
 
-        AppointmentView view = AppointmentView.from(appointment, schedule);
+        AppointmentView view = AppointmentView.from(appointment, schedule, clock.getZone());
         record.complete(appointment.getId(), JsonUtils.write(view));
         idempotencyRepository.save(record);
         auditLogRepository.save(AuditLog.success(
@@ -123,7 +123,7 @@ public class AppointmentService {
             if (schedule == null) {
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND, "排班不存在");
             }
-            return AppointmentView.from(appointment, schedule);
+            return AppointmentView.from(appointment, schedule, clock.getZone());
         }).toList();
     }
 
@@ -134,7 +134,7 @@ public class AppointmentService {
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "预约不存在"));
         DoctorSchedule schedule = doctorScheduleRepository.findById(appointment.getScheduleId())
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "排班不存在"));
-        return AppointmentView.from(appointment, schedule);
+        return AppointmentView.from(appointment, schedule, clock.getZone());
     }
 
     public AppointmentPreview preview(String patientId, Long scheduleId) {

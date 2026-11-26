@@ -92,6 +92,7 @@ class AppointmentServiceTest {
         assertThat(view.id()).isEqualTo(42L);
         assertThat(view.patientId()).isEqualTo("p1");
         assertThat(view.scheduleId()).isEqualTo(1L);
+        assertThat(view.startsAt()).isEqualTo(Instant.parse("2026-11-25T02:00:00Z"));
         assertThat(view.status()).isEqualTo(AppointmentStatus.CONFIRMED);
         assertThat(view.appointmentNo())
             .matches("HB" + java.time.LocalDate.now(java.time.ZoneOffset.UTC)
@@ -126,6 +127,7 @@ class AppointmentServiceTest {
     void replaysCompletedResponseWithoutRecheckingSafetyOrWritingAgain() {
         AppointmentView original = new AppointmentView(
             42L, "HB20261124ABCDEF123456", "p1", 1L, ScheduleView.from(schedule()),
+            Instant.parse("2026-11-25T02:00:00Z"),
             AppointmentStatus.CONFIRMED, Instant.parse("2026-11-24T01:00:00Z"), null);
         IdempotencyRecord record = new IdempotencyRecord("p1", "key-1",
             HashUtils.sha256("p1:token"));
@@ -309,6 +311,8 @@ class AppointmentServiceTest {
 
         assertThat(result).extracting(AppointmentView::id).containsExactly(42L, 41L);
         assertThat(result).extracting(view -> view.schedule().id()).containsExactly(2L, 1L);
+        assertThat(result).extracting(AppointmentView::startsAt)
+            .containsExactly(Instant.parse("2026-11-25T02:00:00Z"), Instant.parse("2026-11-25T02:00:00Z"));
         verify(appointments).findByPatientIdOrderByCreatedAtDesc("p1");
         verify(appointments, never()).findAll();
     }
@@ -321,7 +325,9 @@ class AppointmentServiceTest {
         when(appointments.findByIdAndPatientId(42L, "p1")).thenReturn(Optional.of(appointment));
         when(schedules.findById(1L)).thenReturn(Optional.of(schedule));
 
-        assertThat(service.get("p1", 42L).id()).isEqualTo(42L);
+        AppointmentView view = service.get("p1", 42L);
+        assertThat(view.id()).isEqualTo(42L);
+        assertThat(view.startsAt()).isEqualTo(Instant.parse("2026-11-25T02:00:00Z"));
 
         when(appointments.findByIdAndPatientId(42L, "another-patient")).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.get("another-patient", 42L))

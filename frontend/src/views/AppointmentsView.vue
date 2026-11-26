@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ElAlert, ElButton, ElCard, ElDialog, ElEmpty, ElMessage } from 'element-plus'
 import { api } from '../api/http'
 import { cancelAppointment, listAppointments } from '../api/booking'
@@ -29,30 +29,32 @@ const cancellationError = ref('')
 const dialogVisible = ref(false)
 const selectedAppointment = ref<Appointment | null>(null)
 const cancellationKey = ref('')
+const now = ref(Date.now())
+let clockTimer: number | undefined
 
 const doctorNames = computed(() => new Map(doctors.value.map((doctor) => [doctor.id, doctor])))
 const departmentNames = computed(() => new Map(departments.value.map((department) => [department.id, department.name])))
 const confirmed = computed(() => appointments.value.filter((appointment) => appointment.status === 'CONFIRMED'))
 const upcoming = computed(() => confirmed.value
   .filter((appointment) => !isPast(appointment))
-  .sort((left, right) => startsAt(left).getTime() - startsAt(right).getTime()))
+  .sort((left, right) => startsAt(left) - startsAt(right)))
 const historical = computed(() => confirmed.value
   .filter(isPast)
-  .sort((left, right) => startsAt(right).getTime() - startsAt(left).getTime()))
+  .sort((left, right) => startsAt(right) - startsAt(left)))
 const cancelled = computed(() => appointments.value
   .filter((appointment) => appointment.status === 'CANCELLED')
   .sort((left, right) => (right.cancelledAt ?? right.createdAt).localeCompare(left.cancelledAt ?? left.createdAt)))
 
 function startsAt(appointment: Appointment) {
-  return new Date(`${appointment.schedule.workDate}T${appointment.schedule.startTime}:00`)
+  return Date.parse(appointment.startsAt)
 }
 
 function isPast(appointment: Appointment) {
-  return startsAt(appointment).getTime() < Date.now()
+  return startsAt(appointment) <= now.value
 }
 
 function canCancel(appointment: Appointment) {
-  return appointment.status === 'CONFIRMED' && !isPast(appointment)
+  return appointment.status === 'CONFIRMED' && now.value < startsAt(appointment)
 }
 
 function doctorName(appointment: Appointment) {
@@ -104,7 +106,7 @@ function closeCancellation() {
 
 async function confirmCancellation() {
   const appointment = selectedAppointment.value
-  if (!appointment || !cancellationKey.value || submitting.value) return
+  if (!appointment || !cancellationKey.value || submitting.value || !canCancel(appointment)) return
 
   submitting.value = true
   cancellationError.value = ''
@@ -121,8 +123,15 @@ async function confirmCancellation() {
 }
 
 onMounted(() => {
+  clockTimer = window.setInterval(() => {
+    now.value = Date.now()
+  }, 30_000)
   void loadAppointments()
   void loadMetadata()
+})
+
+onUnmounted(() => {
+  if (clockTimer !== undefined) window.clearInterval(clockTimer)
 })
 </script>
 
@@ -183,7 +192,7 @@ onMounted(() => {
       </template>
       <template #footer>
         <el-button :disabled="submitting" @click="closeCancellation">保留预约</el-button>
-        <el-button type="danger" :loading="submitting" @click="confirmCancellation">确认取消预约</el-button>
+        <el-button type="danger" :loading="submitting" :disabled="!selectedAppointment || !canCancel(selectedAppointment)" @click="confirmCancellation">确认取消预约</el-button>
       </template>
     </el-dialog>
   </section>
