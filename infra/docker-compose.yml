@@ -102,6 +102,7 @@ services:
       MONGO_URI: mongodb://healbo-mongo:27017/healbo
       MILVUS_HOST: healbo-milvus
       CLINIC_TIMEZONE: ${CLINIC_TIMEZONE:-Asia/Shanghai}
+      BOOKING_PREVIEW_SECRET: ${BOOKING_PREVIEW_SECRET:-local-preview-secret-change-me}
       AI_BASE_URL: ${AI_BASE_URL:-http://healbo-mock-model:3000/v1}
       AI_API_KEY: ${AI_API_KEY:-local-test-key}
       AI_CHAT_MODEL: ${AI_CHAT_MODEL:-mock-chat}

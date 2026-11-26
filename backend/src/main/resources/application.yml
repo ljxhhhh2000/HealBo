@@ -29,6 +29,8 @@ management:
 healbo:
   booking:
     clinic-timezone: ${CLINIC_TIMEZONE:Asia/Shanghai}
+    preview-secret: ${BOOKING_PREVIEW_SECRET:local-preview-secret-change-me}
+    preview-ttl-seconds: 600
   ai:
     base-url: ${AI_BASE_URL:http://localhost:9999/v1}
     api-key: ${AI_API_KEY:local-test-key}

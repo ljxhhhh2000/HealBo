@@ -1,0 +1,20 @@
+package com.healbo.booking;
+
+import java.util.Optional;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+public interface IdempotencyRepository extends JpaRepository<IdempotencyRecord, Long> {
+    Optional<IdempotencyRecord> findByUserIdAndIdempotencyKey(String userId, String key);
+
+    @Modifying
+    @Query(value = "INSERT IGNORE INTO idempotency_record " +
+        "(user_id, idempotency_key, request_hash, status, created_at, updated_at) " +
+        "VALUES (:userId, :key, :hash, 'PROCESSING', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+        nativeQuery = true)
+    int insertIfAbsent(@Param("userId") String userId,
+                       @Param("key") String key,
+                       @Param("hash") String hash);
+}
