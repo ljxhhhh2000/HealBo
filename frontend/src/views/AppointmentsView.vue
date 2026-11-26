@@ -5,6 +5,7 @@ import { api } from '../api/http'
 import { cancelAppointment, listAppointments } from '../api/booking'
 import AppointmentStatusBadge from '../components/booking/AppointmentStatusBadge.vue'
 import type { Appointment } from '../types/booking'
+import { appointmentStartTime, canCancelAppointment, isPastAppointment } from '../utils/appointmentTime.mjs'
 
 interface Doctor {
   id: number
@@ -36,25 +37,17 @@ const doctorNames = computed(() => new Map(doctors.value.map((doctor) => [doctor
 const departmentNames = computed(() => new Map(departments.value.map((department) => [department.id, department.name])))
 const confirmed = computed(() => appointments.value.filter((appointment) => appointment.status === 'CONFIRMED'))
 const upcoming = computed(() => confirmed.value
-  .filter((appointment) => !isPast(appointment))
-  .sort((left, right) => startsAt(left) - startsAt(right)))
+  .filter((appointment) => !isPastAppointment(appointment.startsAt, now.value))
+  .sort((left, right) => appointmentStartTime(left.startsAt) - appointmentStartTime(right.startsAt)))
 const historical = computed(() => confirmed.value
-  .filter(isPast)
-  .sort((left, right) => startsAt(right) - startsAt(left)))
+  .filter((appointment) => isPastAppointment(appointment.startsAt, now.value))
+  .sort((left, right) => appointmentStartTime(right.startsAt) - appointmentStartTime(left.startsAt)))
 const cancelled = computed(() => appointments.value
   .filter((appointment) => appointment.status === 'CANCELLED')
   .sort((left, right) => (right.cancelledAt ?? right.createdAt).localeCompare(left.cancelledAt ?? left.createdAt)))
 
-function startsAt(appointment: Appointment) {
-  return Date.parse(appointment.startsAt)
-}
-
-function isPast(appointment: Appointment) {
-  return startsAt(appointment) <= now.value
-}
-
 function canCancel(appointment: Appointment) {
-  return appointment.status === 'CONFIRMED' && now.value < startsAt(appointment)
+  return canCancelAppointment(appointment.status, appointment.startsAt, now.value)
 }
 
 function doctorName(appointment: Appointment) {

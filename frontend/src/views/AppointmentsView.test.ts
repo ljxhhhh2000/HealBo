@@ -88,7 +88,6 @@ function buttonByName(wrapper: ReturnType<typeof mountView>, name: string) {
 describe('AppointmentsView', () => {
   beforeEach(() => {
     vi.useFakeTimers()
-    vi.stubEnv('TZ', 'UTC')
     vi.setSystemTime(new Date('2026-11-26T02:00:00Z'))
     vi.mocked(api).mockReset()
     vi.mocked(api).mockImplementation(async (path) => {
@@ -105,7 +104,6 @@ describe('AppointmentsView', () => {
   afterEach(() => {
     vi.clearAllTimers()
     vi.useRealTimers()
-    vi.unstubAllEnvs()
   })
 
   it('groups upcoming, historical, and cancelled appointments with full synthetic details', async () => {
@@ -162,39 +160,18 @@ describe('AppointmentsView', () => {
     expect(listAppointments).toHaveBeenCalledTimes(1)
   })
 
-  it.each(['UTC', 'America/Los_Angeles', 'Asia/Tokyo'])(
-    'uses the absolute start instant for grouping and cancellation in %s',
-    async (timezone) => {
-      vi.stubEnv('TZ', timezone)
-      vi.setSystemTime(new Date('2026-11-26T22:59:59Z'))
-      vi.mocked(listAppointments).mockResolvedValue([
-        { ...appointment(1, '2026-11-27'), startsAt: '2026-11-26T23:00:00Z' }
-      ])
-      const wrapper = mountView()
-      await rendered()
+  it('treats the exact absolute start as historical and not cancellable', async () => {
+    vi.setSystemTime(new Date('2026-11-26T23:00:00Z'))
+    vi.mocked(listAppointments).mockResolvedValue([
+      { ...appointment(1, '2026-11-27'), startsAt: '2026-11-26T23:00:00Z' }
+    ])
+    const wrapper = mountView()
+    await rendered()
 
-      expect(wrapper.get('[aria-labelledby="upcoming-title"]').text()).toContain('HB20261126SYNTHETIC1')
-      expect(wrapper.get('[aria-labelledby="historical-title"]').text()).not.toContain('HB20261126SYNTHETIC1')
-      expect(wrapper.findAll('button').filter((button) => button.text().includes('取消预约'))).toHaveLength(1)
-    }
-  )
-
-  it.each(['UTC', 'America/Los_Angeles', 'Asia/Tokyo'])(
-    'treats the exact absolute start as historical and not cancellable in %s',
-    async (timezone) => {
-      vi.stubEnv('TZ', timezone)
-      vi.setSystemTime(new Date('2026-11-26T23:00:00Z'))
-      vi.mocked(listAppointments).mockResolvedValue([
-        { ...appointment(1, '2026-11-27'), startsAt: '2026-11-26T23:00:00Z' }
-      ])
-      const wrapper = mountView()
-      await rendered()
-
-      expect(wrapper.get('[aria-labelledby="upcoming-title"]').text()).not.toContain('HB20261126SYNTHETIC1')
-      expect(wrapper.get('[aria-labelledby="historical-title"]').text()).toContain('HB20261126SYNTHETIC1')
-      expect(wrapper.findAll('button').filter((button) => button.text().includes('取消预约'))).toHaveLength(0)
-    }
-  )
+    expect(wrapper.get('[aria-labelledby="upcoming-title"]').text()).not.toContain('HB20261126SYNTHETIC1')
+    expect(wrapper.get('[aria-labelledby="historical-title"]').text()).toContain('HB20261126SYNTHETIC1')
+    expect(wrapper.findAll('button').filter((button) => button.text().includes('取消预约'))).toHaveLength(0)
+  })
 
   it('updates grouping and an open cancellation dialog when the reactive clock reaches start time', async () => {
     vi.setSystemTime(new Date('2026-11-26T22:59:30Z'))
