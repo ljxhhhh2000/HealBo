@@ -186,8 +186,10 @@ class ChatServiceTest {
         assertThat(available.toolSpecificationByName("listDepartments")).isNotNull();
         assertThat(available.toolSpecificationByName("querySchedules")).isNotNull();
         assertThat(available.toolSpecificationByName("createAppointmentDraft")).isNotNull();
-        assertThat(available.toolSpecificationByName("submitConfirmedAppointment")).isNotNull();
-        assertThat(available.toolSpecificationByName("cancelConfirmedAppointment")).isNotNull();
+        assertThat(available.toolSpecificationByName("submitConfirmedAppointment")).isNull();
+        assertThat(available.toolSpecificationByName("cancelConfirmedAppointment")).isNull();
+        assertThat(available.toolExecutorByName("submitConfirmedAppointment")).isNull();
+        assertThat(available.toolExecutorByName("cancelConfirmedAppointment")).isNull();
         assertThat(available.toolExecutorByName("listDepartments")
             .execute(ToolExecutionRequest.builder().id("1").name("listDepartments").arguments("{}").build(), "c1"))
             .isNotNull();
