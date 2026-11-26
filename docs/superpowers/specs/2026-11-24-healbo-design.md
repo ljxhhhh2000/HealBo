@@ -258,6 +258,8 @@ Milvus 保存知识分块向量和检索元数据：
 
 只有未来日期、`OPEN` 状态且 `bookedCount < capacity` 的排班可预约。
 
+排班日期和开始时间均按诊所时区解释。后端通过 `healbo.booking.clinic-timezone` 配置诊所时区，默认 `Asia/Shanghai`，不依赖 JVM 或容器默认时区。Docker Compose 通过 `CLINIC_TIMEZONE` 继承该配置；非中国地区部署必须将其覆盖为诊所所在地的 IANA 时区，例如 `CLINIC_TIMEZONE=America/New_York`。
+
 ### 8.2 预约状态
 
 第一版只有两个持久化状态：

@@ -17,16 +17,16 @@ import org.springframework.web.bind.annotation.RestController;
 public class ScheduleController {
     private final DoctorRepository doctors;
     private final DoctorScheduleRepository schedules;
-    private final Clock clock;
+    private final Clock clinicClock;
 
     public ScheduleController(
             DoctorRepository doctors,
             DoctorScheduleRepository schedules,
-            Clock clock
+            Clock clinicClock
     ) {
         this.doctors = doctors;
         this.schedules = schedules;
-        this.clock = clock;
+        this.clinicClock = clinicClock;
     }
 
     @GetMapping
@@ -34,13 +34,13 @@ public class ScheduleController {
             @RequestParam Long doctorId,
             @RequestParam LocalDate date
     ) {
-        if (date.isBefore(LocalDate.now(clock))) {
+        if (date.isBefore(LocalDate.now(clinicClock))) {
             return List.of();
         }
         Doctor doctor = doctors.findById(doctorId)
             .filter(Doctor::isActive)
             .orElseThrow(() -> new NoSuchElementException("Doctor not found"));
-        LocalDateTime now = LocalDateTime.now(clock);
+        LocalDateTime now = LocalDateTime.now(clinicClock);
         return schedules.findByWorkDateAndStatusOrderByStartTimeAsc(date, ScheduleStatus.OPEN)
             .stream()
             .filter(schedule -> schedule.getDoctorId().equals(doctor.getId()))

@@ -31,18 +31,18 @@ public class AdminScheduleController {
     private final DoctorRepository doctors;
     private final DoctorScheduleRepository schedules;
     private final ApiErrorWriter errorWriter;
-    private final Clock clock;
+    private final Clock clinicClock;
 
     public AdminScheduleController(
             DoctorRepository doctors,
             DoctorScheduleRepository schedules,
             ApiErrorWriter errorWriter,
-            Clock clock
+            Clock clinicClock
     ) {
         this.doctors = doctors;
         this.schedules = schedules;
         this.errorWriter = errorWriter;
-        this.clock = clock;
+        this.clinicClock = clinicClock;
     }
 
     @PostMapping
@@ -55,7 +55,7 @@ public class AdminScheduleController {
         if (!doctor.isActive()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Doctor is not active");
         }
-        if (request.workDate().isBefore(LocalDate.now(clock))) {
+        if (request.workDate().isBefore(LocalDate.now(clinicClock))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Date must be today or later");
         }
         if (!request.endTime().isAfter(request.startTime())) {

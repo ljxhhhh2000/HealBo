@@ -27,24 +27,45 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
+import java.util.TimeZone;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
-@WebMvcTest({ScheduleController.class, AdminScheduleController.class})
+@WebMvcTest(
+    controllers = {ScheduleController.class, AdminScheduleController.class},
+    properties = "healbo.booking.clinic-timezone=Asia/Shanghai"
+)
 @Import({SecurityConfig.class, TimeConfig.class, ApiErrorWriter.class})
+@ResourceLock("java.util.TimeZone.default")
 class ScheduleControllerTest {
     private static final String TRACE_HEADER = ApiErrorWriter.TRACE_HEADER;
     private static final String TRACE_VALUE = "schedule-duplicate-trace";
+    private static final TimeZone ORIGINAL_DEFAULT_ZONE = TimeZone.getDefault();
+
+    static {
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+    }
+
+    @AfterAll
+    static void restoreDefaultTimeZone() {
+        TimeZone.setDefault(ORIGINAL_DEFAULT_ZONE);
+    }
 
     @Autowired
     private MockMvc mvc;
@@ -61,13 +82,32 @@ class ScheduleControllerTest {
     @MockitoBean
     private CustomUserDetailsService userDetailsService;
 
-    @MockitoBean
+    @MockitoSpyBean
     private Clock clock;
 
     @BeforeEach
     void fixClock() {
-        when(clock.instant()).thenReturn(Instant.parse("2026-11-26T02:00:00Z"));
-        when(clock.getZone()).thenReturn(ZoneId.systemDefault());
+        when(clock.instant()).thenReturn(Instant.parse("2026-11-25T16:00:00Z"));
+    }
+
+    @Test
+    void clinicClockDefaultsToAsiaShanghaiIndependentlyOfUtcServer() {
+        new ApplicationContextRunner()
+            .withUserConfiguration(TimeConfig.class)
+            .run(context -> {
+                assertThat(context).hasSingleBean(Clock.class);
+                assertThat(context.getBean(Clock.class).getZone())
+                    .isEqualTo(ZoneId.of("Asia/Shanghai"));
+            });
+    }
+
+    @Test
+    void clinicClockUsesConfiguredTimezoneIndependentlyOfUtcServer() {
+        new ApplicationContextRunner()
+            .withUserConfiguration(TimeConfig.class)
+            .withPropertyValues("healbo.booking.clinic-timezone=America/New_York")
+            .run(context -> assertThat(context.getBean(Clock.class).getZone())
+                .isEqualTo(ZoneId.of("America/New_York")));
     }
 
     @Test
@@ -103,6 +143,35 @@ class ScheduleControllerTest {
             .andExpect(jsonPath("$[0].capacity").value(3))
             .andExpect(jsonPath("$[0].bookedCount").value(0))
             .andExpect(jsonPath("$[0].status").value("OPEN"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "2026-11-25T16:00:00Z",
+        "2026-11-25T23:59:00Z"
+    })
+    @WithMockUser(roles = "PATIENT")
+    void queryUsesClinicTodayAndExcludesElapsedSlotsThroughoutFirstEightClinicHours(
+            String instant
+    ) throws Exception {
+        when(clock.instant()).thenReturn(Instant.parse(instant));
+        LocalDate clinicToday = LocalDate.of(2026, 11, 26);
+        DoctorSchedule previousDay = DoctorSchedule.open(
+            7L, clinicToday.minusDays(1), LocalTime.of(23, 0), LocalTime.of(23, 59), 3);
+        DoctorSchedule elapsedToday = schedule(31L, 7L, clinicToday, LocalTime.of(0, 0), 3);
+        DoctorSchedule available = schedule(30L, 7L, clinicToday, LocalTime.of(8, 0), 3);
+        when(doctors.findById(7L)).thenReturn(Optional.of(doctor(7L, true)));
+        when(schedules.findByWorkDateAndStatusOrderByStartTimeAsc(
+                clinicToday, ScheduleStatus.OPEN))
+            .thenReturn(List.of(previousDay, elapsedToday, available));
+
+        mvc.perform(get("/api/schedules")
+                .param("doctorId", "7").param("date", "2026-11-26"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.length()").value(1))
+            .andExpect(jsonPath("$[0].id").value(30))
+            .andExpect(jsonPath("$[0].workDate").value("2026-11-26"))
+            .andExpect(jsonPath("$[0].startTime").value("08:00"));
     }
 
     @Test
@@ -169,6 +238,50 @@ class ScheduleControllerTest {
             .andExpect(jsonPath("$.capacity").value(4))
             .andExpect(jsonPath("$.bookedCount").value(0))
             .andExpect(jsonPath("$.status").value("OPEN"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "2026-11-25T16:00:00Z",
+        "2026-11-25T23:59:00Z"
+    })
+    @WithMockUser(roles = "ADMIN")
+    void adminCreatesClinicTodayThroughoutFirstEightClinicHours(String instant) throws Exception {
+        when(clock.instant()).thenReturn(Instant.parse(instant));
+        when(doctors.findById(7L)).thenReturn(Optional.of(doctor(7L, true)));
+        when(schedules.save(any(DoctorSchedule.class))).thenAnswer(invocation -> {
+            DoctorSchedule schedule = invocation.getArgument(0);
+            ReflectionTestUtils.setField(schedule, "id", 40L);
+            return schedule;
+        });
+
+        mvc.perform(post("/api/admin/schedules")
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(requestBody(7L, LocalDate.of(2026, 11, 26), "09:00", "10:00", 4)))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.workDate").value("2026-11-26"))
+            .andExpect(jsonPath("$.capacity").value(4));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "2026-11-25T16:00:00Z",
+        "2026-11-25T23:59:00Z"
+    })
+    @WithMockUser(roles = "ADMIN")
+    void createRejectsUtcTodayWhenItIsThePreviousClinicDay(String instant) throws Exception {
+        when(clock.instant()).thenReturn(Instant.parse(instant));
+        when(doctors.findById(7L)).thenReturn(Optional.of(doctor(7L, true)));
+
+        mvc.perform(post("/api/admin/schedules")
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(requestBody(7L, LocalDate.of(2026, 11, 25), "09:00", "10:00", 4)))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.message").value("Date must be today or later"));
+
+        verify(schedules, never()).save(any(DoctorSchedule.class));
     }
 
     @Test
