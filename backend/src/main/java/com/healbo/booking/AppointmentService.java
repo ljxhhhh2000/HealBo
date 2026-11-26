@@ -9,7 +9,9 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -106,6 +108,33 @@ public class AppointmentService {
             traceId, patientId, "APPOINTMENT_CREATE", "APPOINTMENT",
             appointment.getId().toString(), view));
         return view;
+    }
+
+    @Transactional(readOnly = true)
+    public List<AppointmentView> list(String patientId) {
+        List<Appointment> patientAppointments =
+            appointmentRepository.findByPatientIdOrderByCreatedAtDesc(patientId);
+        List<Long> scheduleIds = patientAppointments.stream()
+            .map(Appointment::getScheduleId).distinct().toList();
+        Map<Long, DoctorSchedule> schedulesById = doctorScheduleRepository.findAllById(scheduleIds)
+            .stream().collect(Collectors.toMap(DoctorSchedule::getId, schedule -> schedule));
+        return patientAppointments.stream().map(appointment -> {
+            DoctorSchedule schedule = schedulesById.get(appointment.getScheduleId());
+            if (schedule == null) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "排班不存在");
+            }
+            return AppointmentView.from(appointment, schedule);
+        }).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public AppointmentView get(String patientId, Long appointmentId) {
+        Appointment appointment = appointmentRepository
+            .findByIdAndPatientId(appointmentId, patientId)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "预约不存在"));
+        DoctorSchedule schedule = doctorScheduleRepository.findById(appointment.getScheduleId())
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "排班不存在"));
+        return AppointmentView.from(appointment, schedule);
     }
 
     public AppointmentPreview preview(String patientId, Long scheduleId) {

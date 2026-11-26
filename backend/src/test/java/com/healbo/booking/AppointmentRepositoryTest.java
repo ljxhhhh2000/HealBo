@@ -101,6 +101,21 @@ class AppointmentRepositoryTest {
     }
 
     @Test
+    void ownershipLookupCanLockAppointmentForCancellation() {
+        DoctorSchedule schedule = schedule("schedule-a");
+        Appointment saved = appointments.saveAndFlush(Appointment.confirmed(
+            "synthetic-patient", schedule, "synthetic-patient:" + schedule.getId()));
+        entityManager.clear();
+
+        Appointment locked = appointments.lockByIdAndPatientId(saved.getId(), "synthetic-patient")
+            .orElseThrow();
+
+        assertThat(locked.getId()).isEqualTo(saved.getId());
+        assertThat(entityManager.getLockMode(locked)).isEqualTo(LockModeType.PESSIMISTIC_WRITE);
+        assertThat(appointments.lockByIdAndPatientId(saved.getId(), "another-patient")).isEmpty();
+    }
+
+    @Test
     void databaseRejectsDuplicateActiveBookingKey() {
         DoctorSchedule schedule = schedule("schedule-a");
         appointments.saveAndFlush(Appointment.confirmed(

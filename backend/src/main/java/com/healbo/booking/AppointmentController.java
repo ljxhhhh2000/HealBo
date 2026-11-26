@@ -6,10 +6,13 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -23,9 +26,11 @@ import org.springframework.web.server.ResponseStatusException;
 @PreAuthorize("hasAnyRole('PATIENT', 'ADMIN')")
 public class AppointmentController {
     private final AppointmentService appointments;
+    private final CancellationService cancellations;
 
-    public AppointmentController(AppointmentService appointments) {
+    public AppointmentController(AppointmentService appointments, CancellationService cancellations) {
         this.appointments = appointments;
+        this.cancellations = cancellations;
     }
 
     @PostMapping("/appointments/preview")
@@ -47,6 +52,28 @@ public class AppointmentController {
         return appointments.create(
             currentUserId(authentication), request.previewToken(), idempotencyKey,
             traceId(servletRequest));
+    }
+
+    @GetMapping("/me/appointments")
+    public List<AppointmentView> list(Authentication authentication) {
+        return appointments.list(currentUserId(authentication));
+    }
+
+    @GetMapping("/me/appointments/{id}")
+    public AppointmentView detail(@PathVariable Long id, Authentication authentication) {
+        return appointments.get(currentUserId(authentication), id);
+    }
+
+    @PostMapping("/me/appointments/{id}/cancel")
+    public AppointmentView cancel(
+            @PathVariable Long id,
+            @RequestHeader(name = "Idempotency-Key") @NotBlank @Size(max = 100)
+            String idempotencyKey,
+            Authentication authentication,
+            HttpServletRequest servletRequest
+    ) {
+        return cancellations.cancel(
+            currentUserId(authentication), id, idempotencyKey, traceId(servletRequest));
     }
 
     private static String currentUserId(Authentication authentication) {

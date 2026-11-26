@@ -293,6 +293,46 @@ class AppointmentServiceTest {
     }
 
     @Test
+    void listsOnlyCurrentPatientsAppointmentsWithTheirSchedules() {
+        DoctorSchedule firstSchedule = schedule();
+        DoctorSchedule secondSchedule = schedule();
+        ReflectionTestUtils.setField(secondSchedule, "id", 2L);
+        Appointment first = Appointment.confirmed("p1", firstSchedule, "p1:1");
+        Appointment second = Appointment.confirmed("p1", secondSchedule, "p1:2");
+        ReflectionTestUtils.setField(first, "id", 41L);
+        ReflectionTestUtils.setField(second, "id", 42L);
+        when(appointments.findByPatientIdOrderByCreatedAtDesc("p1"))
+            .thenReturn(List.of(second, first));
+        when(schedules.findAllById(List.of(2L, 1L))).thenReturn(List.of(firstSchedule, secondSchedule));
+
+        List<AppointmentView> result = service.list("p1");
+
+        assertThat(result).extracting(AppointmentView::id).containsExactly(42L, 41L);
+        assertThat(result).extracting(view -> view.schedule().id()).containsExactly(2L, 1L);
+        verify(appointments).findByPatientIdOrderByCreatedAtDesc("p1");
+        verify(appointments, never()).findAll();
+    }
+
+    @Test
+    void detailUsesOwnershipScopedLookup() {
+        DoctorSchedule schedule = schedule();
+        Appointment appointment = Appointment.confirmed("p1", schedule, "p1:1");
+        ReflectionTestUtils.setField(appointment, "id", 42L);
+        when(appointments.findByIdAndPatientId(42L, "p1")).thenReturn(Optional.of(appointment));
+        when(schedules.findById(1L)).thenReturn(Optional.of(schedule));
+
+        assertThat(service.get("p1", 42L).id()).isEqualTo(42L);
+
+        when(appointments.findByIdAndPatientId(42L, "another-patient")).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.get("another-patient", 42L))
+            .isInstanceOf(ResponseStatusException.class)
+            .hasMessageContaining("不存在")
+            .satisfies(error -> assertThat(((ResponseStatusException) error).getStatusCode())
+                .isEqualTo(HttpStatus.NOT_FOUND));
+        verify(appointments, never()).findById(any());
+    }
+
+    @Test
     void creationMethodIsTransactional() throws Exception {
         assertThat(AppointmentService.class.getMethod(
             "create", String.class, String.class, String.class, String.class)

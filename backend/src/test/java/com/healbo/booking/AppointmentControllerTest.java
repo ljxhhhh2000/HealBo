@@ -6,6 +6,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -18,6 +19,7 @@ import com.healbo.identity.CustomUserDetailsService;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,6 +27,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.security.test.context.support.WithMockUser;
@@ -32,6 +35,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.web.server.ResponseStatusException;
 
 @WebMvcTest(AppointmentController.class)
 @Import({SecurityConfig.class, ApiErrorWriter.class})
@@ -41,6 +45,9 @@ class AppointmentControllerTest {
 
     @MockitoBean
     private AppointmentService appointments;
+
+    @MockitoBean
+    private CancellationService cancellations;
 
     @MockitoBean
     private CustomUserDetailsService userDetailsService;
@@ -114,6 +121,85 @@ class AppointmentControllerTest {
             .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
 
         verifyNoInteractions(appointments);
+    }
+
+    @Test
+    void listUsesAuthenticatedPatientIdentity() throws Exception {
+        when(appointments.list("patient-current")).thenReturn(List.of(appointmentView()));
+
+        mvc.perform(get("/api/me/appointments").with(user(currentPatient())))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[0].id").value(42))
+            .andExpect(jsonPath("$[0].patientId").value("patient-current"));
+
+        verify(appointments).list("patient-current");
+    }
+
+    @Test
+    void detailUsesOwnershipScopedServiceLookup() throws Exception {
+        when(appointments.get("patient-current", 42L)).thenReturn(appointmentView());
+
+        mvc.perform(get("/api/me/appointments/42").with(user(currentPatient())))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.appointmentNo").value("HB20261124ABCDEF123456"));
+
+        verify(appointments).get("patient-current", 42L);
+    }
+
+    @Test
+    void detailReturnsNotFoundForAnotherPatientsAppointment() throws Exception {
+        when(appointments.get("patient-current", 42L)).thenThrow(
+            new ResponseStatusException(HttpStatus.NOT_FOUND, "预约不存在"));
+
+        mvc.perform(get("/api/me/appointments/42").with(user(currentPatient())))
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.message").value("预约不存在"));
+    }
+
+    @Test
+    void cancelUsesAuthenticatedPatientAndRequiredIdempotencyAndTraceHeaders() throws Exception {
+        when(cancellations.cancel("patient-current", 42L, "key-1", "trace-1"))
+            .thenReturn(appointmentView());
+
+        mvc.perform(post("/api/me/appointments/42/cancel")
+                .header("Idempotency-Key", "key-1")
+                .header("X-Trace-Id", "trace-1")
+                .with(user(currentPatient()))
+                .with(csrf()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.id").value(42));
+
+        verify(cancellations).cancel("patient-current", 42L, "key-1", "trace-1");
+    }
+
+    @Test
+    void cancelRejectsMissingIdempotencyKeyBeforeCallingServices() throws Exception {
+        mvc.perform(post("/api/me/appointments/42/cancel")
+                .with(user(currentPatient()))
+                .with(csrf()))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+        verifyNoInteractions(appointments, cancellations);
+    }
+
+    @Test
+    @WithMockUser(roles = "DOCTOR")
+    void doctorCannotListDetailOrCancelPatientAppointments() throws Exception {
+        mvc.perform(get("/api/me/appointments").with(csrf())).andExpect(status().isForbidden());
+        mvc.perform(get("/api/me/appointments/42").with(csrf())).andExpect(status().isForbidden());
+        mvc.perform(post("/api/me/appointments/42/cancel")
+                .header("Idempotency-Key", "key-1")
+                .with(csrf()))
+            .andExpect(status().isForbidden());
+
+        verifyNoInteractions(appointments, cancellations);
+    }
+
+    @Test
+    void anonymousAppointmentListIsUnauthorized() throws Exception {
+        mvc.perform(get("/api/me/appointments")).andExpect(status().isUnauthorized());
+        verifyNoInteractions(appointments, cancellations);
     }
 
     @Test
@@ -208,6 +294,15 @@ class AppointmentControllerTest {
 
         assertThat(result.getResponse().getContentAsString())
             .doesNotContain(failure.getMessage());
+    }
+
+    private static AppointmentView appointmentView() {
+        ScheduleView schedule = new ScheduleView(
+            7L, 3L, LocalDate.of(2026, 11, 25), LocalTime.of(9, 0), LocalTime.of(9, 30),
+            2, 1, ScheduleStatus.FULL);
+        return new AppointmentView(
+            42L, "HB20261124ABCDEF123456", "patient-current", 7L, schedule,
+            AppointmentStatus.CONFIRMED, Instant.parse("2026-11-24T01:00:00Z"), null);
     }
 
     private static CurrentUser currentPatient() {

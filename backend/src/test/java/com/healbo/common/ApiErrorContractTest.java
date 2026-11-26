@@ -85,6 +85,9 @@ class ApiErrorContractTest {
     private com.healbo.booking.AppointmentService appointmentService;
 
     @MockitoBean
+    private com.healbo.booking.CancellationService cancellationService;
+
+    @MockitoBean
     private KnowledgeChunkRepository knowledgeChunks;
 
     @MockitoBean

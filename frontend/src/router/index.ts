@@ -28,6 +28,12 @@ const router = createRouter({
           meta: { title: '健康咨询' }
         },
         {
+          path: 'appointments',
+          name: 'appointments',
+          component: () => import('../views/AppointmentsView.vue'),
+          meta: { title: '我的预约' }
+        },
+        {
           path: 'admin/departments',
           name: 'admin-departments',
           component: () => import('../views/admin/DepartmentsView.vue'),
@@ -44,6 +50,12 @@ const router = createRouter({
           name: 'admin-schedules',
           component: () => import('../views/admin/SchedulesView.vue'),
           meta: { title: '排班管理', requiresAdmin: true }
+        },
+        {
+          path: 'admin/audit',
+          name: 'admin-audit',
+          component: () => import('../views/admin/AuditLogView.vue'),
+          meta: { title: '审计日志', requiresAdmin: true }
         },
         {
           path: 'admin/accounts',
