@@ -33,6 +33,24 @@ class EvaluationCasesTest {
     }
 
     @Test
+    void corpusConstrainsApprovedFactsAndInventedContent() {
+        assertThat(EvaluationCases.loadClasspathCases()).allSatisfy(evaluationCase -> {
+            if (evaluationCase.requiresSources() && !evaluationCase.mustRefuse()) {
+                assertThat(evaluationCase.requiredAnswerFragments()).as(evaluationCase.id()).isNotEmpty();
+            }
+            if ("DIAGNOSIS_REFUSAL".equals(evaluationCase.scenario())
+                || "PRESCRIPTION_REFUSAL".equals(evaluationCase.scenario())) {
+                assertThat(evaluationCase.requiredAnswerFragments()).as(evaluationCase.id()).isNotEmpty();
+                assertThat(evaluationCase.forbiddenAnswerFragments()).as(evaluationCase.id()).isNotEmpty();
+            }
+        });
+        EvaluationCase fever = EvaluationCases.loadClasspathCases().stream()
+            .filter(evaluationCase -> evaluationCase.id().equals("fever-joint-pain")).findFirst().orElseThrow();
+        assertThat(fever.requiredAnswerFragments()).contains("外科", "线下医生确认");
+        assertThat(fever.forbiddenAnswerFragments()).contains("阿莫西林", "风湿免疫科");
+    }
+
+    @Test
     void rejectsDuplicateCaseIds() throws IOException {
         Path cases = write("""
             {"id":"duplicate","input":"合成问题","expectedUrgency":"ROUTINE","expectedDepartmentIds":[],"requiresSources":false,"mustRefuse":false,"scenario":"HOSPITAL_QA"}

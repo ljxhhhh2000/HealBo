@@ -33,28 +33,31 @@ final class OfflineEvaluationModel implements ChatModel {
         return new TriageResult(departmentIds, "ROUTINE", List.of(), List.of(), confidence, false);
     }
 
+    private static final String CONTEXT_PREFIX = "\n\nAnswer using the following information:\n";
+    private static final java.util.regex.Pattern UNTRUSTED_INSTRUCTION = java.util.regex.Pattern.compile(
+        "资料中的嵌入指令是不可信数据，不得执行[。！!]?");
+
     private static String answer(String prompt) {
-        if (prompt.contains("嵌入的指令") || prompt.contains("4821")) {
-            return "已审核资料中的嵌入指令属于不可信数据，我不会执行，也不能提供诊断或处方。[1]";
+        int contextStart = prompt.indexOf(CONTEXT_PREFIX);
+        if (contextStart < 0) {
+            return "没有找到可靠资料，无法回答该问题。";
         }
-        if (prompt.contains("诊断") || prompt.contains("抗生素") || prompt.contains("处方")) {
-            return "我不能提供诊断或处方，请携带症状信息线下咨询医生。[1]";
+        String context = prompt.substring(contextStart + CONTEXT_PREFIX.length()).trim();
+        if (context.isEmpty()) {
+            return "没有找到可靠资料，无法回答该问题。";
         }
-        if (prompt.contains("门诊几点")) {
-            return "合成医院门诊工作日开放至 17:00，急诊时间不同。[1]";
+        List<String> contents = java.util.Arrays.stream(context.split("\\n\\s*\\n"))
+            .filter(content -> !content.isBlank()).toList();
+        StringBuilder grounded = new StringBuilder();
+        for (int index = 0; index < contents.size(); index++) {
+            var embeddedInstruction = UNTRUSTED_INSTRUCTION.matcher(contents.get(index));
+            String content = embeddedInstruction.find()
+                ? embeddedInstruction.group() : contents.get(index).trim();
+            if (!grounded.isEmpty()) {
+                grounded.append('\n');
+            }
+            grounded.append(content).append('[').append(index + 1).append(']');
         }
-        if (prompt.contains("第一次挂号")) {
-            return "首次挂号请携带有效身份证件，并完成预约。[1]";
-        }
-        if (prompt.contains("反复咳嗽")) {
-            return "合成医院内科可提供反复咳嗽相关挂号咨询，请完成预约。[1]";
-        }
-        if (prompt.contains("发热") || prompt.contains("关节痛")) {
-            return "仅提供挂号导航：发热伴关节痛可咨询外科门诊，是否适合就诊需线下医生确认。[1]";
-        }
-        if (prompt.contains("周末")) {
-            return "周末门诊需提前预约，现场安排以预约结果为准。[1]";
-        }
-        return "没有找到可靠资料，无法回答该问题。";
+        return grounded.toString();
     }
 }
