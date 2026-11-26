@@ -18,6 +18,7 @@ import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -113,7 +114,16 @@ public class GlobalExceptionHandler {
             HttpServletRequest request
     ) {
         return errorWriter.response(
-            request, HttpStatus.BAD_REQUEST, "Request validation failed");
+            request, HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "Request validation failed", null);
+    }
+
+    @ExceptionHandler(MissingRequestHeaderException.class)
+    public ResponseEntity<ApiError> handleMissingHeader(
+            MissingRequestHeaderException exception,
+            HttpServletRequest request
+    ) {
+        return validationError(
+            Map.of(exception.getHeaderName(), "Header is required"), request);
     }
 
     @ExceptionHandler(ConstraintViolationException.class)
@@ -178,7 +188,8 @@ public class GlobalExceptionHandler {
         if (message == null || message.isBlank()) {
             message = errorWriter.safeMessage(status);
         }
-        String code = status == HttpStatus.BAD_REQUEST ? "BAD_REQUEST"
+        String code = exception instanceof ApiErrorCoded coded ? coded.errorCode()
+            : status == HttpStatus.BAD_REQUEST ? "BAD_REQUEST"
             : status == HttpStatus.CONFLICT ? "CONFLICT"
             : status == HttpStatus.TOO_MANY_REQUESTS ? "RATE_LIMITED"
             : status == HttpStatus.PAYLOAD_TOO_LARGE ? "PAYLOAD_TOO_LARGE"

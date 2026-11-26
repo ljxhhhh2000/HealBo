@@ -8,6 +8,7 @@ import com.healbo.hospital.DepartmentRepository;
 import com.healbo.hospital.Doctor;
 import com.healbo.hospital.DoctorRepository;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import jakarta.persistence.PersistenceException;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -170,13 +171,13 @@ class AppointmentRepositoryTest {
         entityManager.flush();
         entityManager.clear();
 
-        assertThat(idempotency.findByUserIdAndIdempotencyKey("synthetic-user", "key-1"))
-            .hasValueSatisfying(record -> {
-                assertThat(record.getRequestHash()).isEqualTo(hash);
-                assertThat(record.getStatus()).isEqualTo("PROCESSING");
-                assertThat(record.getCreatedAt()).isNotNull();
-                assertThat(record.getUpdatedAt()).isNotNull();
-            });
+        IdempotencyRecord claimed = idempotency
+            .findByUserIdAndIdempotencyKey("synthetic-user", "key-1").orElseThrow();
+        assertThat(entityManager.getLockMode(claimed)).isEqualTo(LockModeType.PESSIMISTIC_WRITE);
+        assertThat(claimed.getRequestHash()).isEqualTo(hash);
+        assertThat(claimed.getStatus()).isEqualTo("PROCESSING");
+        assertThat(claimed.getCreatedAt()).isNotNull();
+        assertThat(claimed.getUpdatedAt()).isNotNull();
     }
 
     @ParameterizedTest

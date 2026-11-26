@@ -82,6 +82,9 @@ class ApiErrorContractTest {
     private AuditLogRepository auditLogs;
 
     @MockitoBean
+    private com.healbo.booking.AppointmentService appointmentService;
+
+    @MockitoBean
     private KnowledgeChunkRepository knowledgeChunks;
 
     @MockitoBean

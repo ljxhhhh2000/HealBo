@@ -111,6 +111,35 @@ class DoctorScheduleRepositoryTest {
     }
 
     @Test
+    void findsOpenSchedulesOnlyForActiveDoctorsInDepartment() {
+        Department department = departments.save(new Department("目标科室", "测试数据"));
+        Department otherDepartment = departments.save(new Department("其他科室", "测试数据"));
+        Doctor doctor = doctors.save(new Doctor(department.getId(), "目标医生", "主治医师", "内科"));
+        Doctor otherDoctor = doctors.save(new Doctor(
+            otherDepartment.getId(), "其他医生", "主治医师", "内科"));
+        DoctorSchedule later = schedules.save(DoctorSchedule.open(
+            doctor.getId(), WORK_DATE, LocalTime.of(10, 0), LocalTime.of(11, 0), 2));
+        DoctorSchedule full = schedules.save(DoctorSchedule.open(
+            doctor.getId(), WORK_DATE, LocalTime.of(11, 0), LocalTime.of(12, 0), 1));
+        full.incrementBookedCount();
+        DoctorSchedule closed = schedules.save(DoctorSchedule.open(
+            doctor.getId(), WORK_DATE, LocalTime.of(12, 0), LocalTime.of(13, 0), 1));
+        closed.close();
+        DoctorSchedule earlier = schedules.save(DoctorSchedule.open(
+            doctor.getId(), WORK_DATE, LocalTime.of(9, 0), LocalTime.of(10, 0), 2));
+        schedules.save(DoctorSchedule.open(
+            otherDoctor.getId(), WORK_DATE, LocalTime.of(8, 0), LocalTime.of(9, 0), 2));
+        schedules.save(DoctorSchedule.open(
+            doctor.getId(), WORK_DATE.plusDays(1), LocalTime.of(8, 0), LocalTime.of(9, 0), 2));
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(schedules.findOpenByDepartmentAndWorkDate(department.getId(), WORK_DATE))
+            .extracting(DoctorSchedule::getId)
+            .containsExactly(earlier.getId(), later.getId());
+    }
+
+    @Test
     void locksScheduleForLaterBookingTransactions() {
         Doctor doctor = doctor("合成医生");
         DoctorSchedule saved = schedules.save(DoctorSchedule.open(

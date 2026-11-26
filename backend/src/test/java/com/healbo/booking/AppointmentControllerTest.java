@@ -1,0 +1,152 @@
+package com.healbo.booking;
+
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.healbo.common.ApiErrorWriter;
+import com.healbo.config.SecurityConfig;
+import com.healbo.identity.CurrentUser;
+import com.healbo.identity.CustomUserDetailsService;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+@WebMvcTest(AppointmentController.class)
+@Import({SecurityConfig.class, ApiErrorWriter.class})
+class AppointmentControllerTest {
+    @Autowired
+    private MockMvc mvc;
+
+    @MockitoBean
+    private AppointmentService appointments;
+
+    @MockitoBean
+    private CustomUserDetailsService userDetailsService;
+
+    @Test
+    void previewUsesAuthenticatedPatientIdentity() throws Exception {
+        ScheduleView schedule = new ScheduleView(
+            7L, 3L, LocalDate.of(2026, 11, 25), LocalTime.of(9, 0), LocalTime.of(9, 30),
+            2, 0, ScheduleStatus.OPEN);
+        when(appointments.preview("patient-current", 7L)).thenReturn(new AppointmentPreview(
+            7L, schedule, "patient-current", "signed-token", Instant.parse("2026-11-24T10:10:00Z")));
+
+        mvc.perform(post("/api/appointments/preview")
+                .param("scheduleId", "7")
+                .with(user(currentPatient()))
+                .with(csrf()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.patientId").value("patient-current"))
+            .andExpect(jsonPath("$.scheduleId").value(7))
+            .andExpect(jsonPath("$.previewToken").value("signed-token"))
+            .andExpect(jsonPath("$.expiresAt").value("2026-11-24T10:10:00Z"));
+
+        verify(appointments).preview("patient-current", 7L);
+    }
+
+    @Test
+    void createUsesAuthenticatedPatientAndRequiredIdempotencyAndTraceHeaders() throws Exception {
+        ScheduleView schedule = new ScheduleView(
+            7L, 3L, LocalDate.of(2026, 11, 25), LocalTime.of(9, 0), LocalTime.of(9, 30),
+            2, 1, ScheduleStatus.FULL);
+        when(appointments.create("patient-current", "signed-token", "key-1", "trace-1"))
+            .thenReturn(new AppointmentView(
+                42L, "HB20261124ABCDEF123456", "patient-current", 7L, schedule,
+                AppointmentStatus.CONFIRMED, Instant.parse("2026-11-24T01:00:00Z"), null));
+
+        mvc.perform(post("/api/me/appointments")
+                .header("Idempotency-Key", "key-1")
+                .header("X-Trace-Id", "trace-1")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"previewToken\":\"signed-token\",\"patientId\":\"spoofed-patient\"}")
+                .with(user(currentPatient()))
+                .with(csrf()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.id").value(42))
+            .andExpect(jsonPath("$.patientId").value("patient-current"));
+
+        verify(appointments).create("patient-current", "signed-token", "key-1", "trace-1");
+    }
+
+    @Test
+    void createRejectsMissingIdempotencyKeyBeforeCallingService() throws Exception {
+        mvc.perform(post("/api/me/appointments")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"previewToken\":\"signed-token\"}")
+                .with(user(currentPatient()))
+                .with(csrf()))
+            .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(appointments);
+    }
+
+    @Test
+    void createRejectsBlankPreviewTokenBeforeCallingService() throws Exception {
+        mvc.perform(post("/api/me/appointments")
+                .header("Idempotency-Key", "key-1")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"previewToken\":\"  \"}")
+                .with(user(currentPatient()))
+                .with(csrf()))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+        verifyNoInteractions(appointments);
+    }
+
+    @Test
+    @WithMockUser(roles = "DOCTOR")
+    void doctorCannotUsePatientBookingEndpoints() throws Exception {
+        mvc.perform(post("/api/appointments/preview")
+                .param("scheduleId", "7")
+                .with(csrf()))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+        verifyNoInteractions(appointments);
+    }
+
+    @Test
+    void anonymousPreviewIsUnauthorized() throws Exception {
+        mvc.perform(post("/api/appointments/preview")
+                .param("scheduleId", "7")
+                .with(csrf()))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+
+        verifyNoInteractions(appointments);
+    }
+
+    @Test
+    void emergencyGateReturnsStableConflictCode() throws Exception {
+        when(appointments.preview("patient-current", 7L))
+            .thenThrow(new AppointmentService.EmergencyCareRequiredException());
+
+        mvc.perform(post("/api/appointments/preview")
+                .param("scheduleId", "7")
+                .with(user(currentPatient()))
+                .with(csrf()))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("EMERGENCY_CARE_REQUIRED"))
+            .andExpect(jsonPath("$.message").value("请先线下急诊就医"));
+    }
+
+    private static CurrentUser currentPatient() {
+        return new CurrentUser("patient-current", "patient01", "unused", Set.of("PATIENT"));
+    }
+}
