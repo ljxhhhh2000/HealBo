@@ -1,0 +1,11 @@
+.git
+.superpowers
+.worktrees
+.idea
+.vscode
+**/target
+**/node_modules
+**/dist
+backups
+*.log
+.env
