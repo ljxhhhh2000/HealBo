@@ -175,17 +175,15 @@ describe('ChatWorkspaceView loading', () => {
       conversationId: conversation.id,
       answer: '合成回答',
       sources: [],
-      traceId: 'synthetic-trace'
-    })
-    vi.mocked(evaluateTriage).mockResolvedValue({
-      result: {
+      traceId: 'synthetic-trace',
+      triage: { result: {
         departmentIds: [3],
         urgency: 'ROUTINE',
         reasons: ['合成分诊理由'],
         missingInformation: [],
         confidence: 0.9,
         requiresEmergencyCare: false
-      }
+      } }
     })
     vi.mocked(api).mockResolvedValue([department])
     vi.mocked(listBookableSchedules).mockResolvedValue([schedule])
@@ -213,6 +211,23 @@ describe('ChatWorkspaceView loading', () => {
 
     expect(wrapper.text()).toContain('合成咨询')
     expect(wrapper.text()).toContain('合成症状内容')
+  })
+
+  it('does not request or display triage for a reply without a triage result', async () => {
+    vi.mocked(sendMessage).mockResolvedValue({
+      conversationId: conversation.id,
+      answer: '你好',
+      sources: [],
+      traceId: 'synthetic-trace',
+      triage: null
+    })
+    const wrapper = mountView()
+    await rendered()
+    await submitTriage(wrapper)
+
+    expect(evaluateTriage).not.toHaveBeenCalled()
+    expect(wrapper.text()).not.toContain('分诊等级')
+    expect(wrapper.text()).not.toContain('选择号源')
   })
 
   it('shows triage before schedule selection and creates a draft only after slot selection', async () => {
@@ -303,8 +318,12 @@ describe('ChatWorkspaceView loading', () => {
   })
 
   it('hides all booking actions for emergency triage', async () => {
-    vi.mocked(evaluateTriage).mockResolvedValue({
-      result: {
+    vi.mocked(sendMessage).mockResolvedValue({
+      conversationId: conversation.id,
+      answer: '紧急提示',
+      sources: [],
+      traceId: 'synthetic-trace',
+      triage: { result: {
         departmentIds: [3],
         urgency: 'EMERGENCY',
         reasons: ['合成紧急症状'],
@@ -312,7 +331,7 @@ describe('ChatWorkspaceView loading', () => {
         confidence: 0.99,
         requiresEmergencyCare: true
       },
-      handoffMessage: '请立即线下急诊'
+      handoffMessage: '请立即线下急诊' }
     })
     const wrapper = mountView()
     await rendered()
@@ -383,15 +402,19 @@ describe('ChatWorkspaceView loading', () => {
     await rendered()
     await wrapper.get('button[aria-label="选择 09:00 号源"]').trigger('click')
 
-    vi.mocked(evaluateTriage).mockResolvedValue({
-      result: {
+    vi.mocked(sendMessage).mockResolvedValue({
+      conversationId: conversation.id,
+      answer: '紧急提示',
+      sources: [],
+      traceId: 'synthetic-trace',
+      triage: { result: {
         departmentIds: [3],
         urgency: 'EMERGENCY',
         reasons: ['合成紧急症状'],
         missingInformation: [],
         confidence: 0.99,
         requiresEmergencyCare: true
-      }
+      } }
     })
     await submitTriage(wrapper)
     resolvePreview(preview)

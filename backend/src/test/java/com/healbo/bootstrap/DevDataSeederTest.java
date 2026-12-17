@@ -2,10 +2,10 @@ package com.healbo.bootstrap;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.healbo.booking.AuditService;
 import com.healbo.hospital.Department;
 import com.healbo.hospital.DepartmentRepository;
 import com.healbo.hospital.DoctorRepository;
-import com.healbo.identity.PatientProfileDocument;
 import com.healbo.identity.PatientProfileRepository;
 import com.healbo.identity.UserDocument;
 import com.healbo.identity.UserRepository;
@@ -14,8 +14,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
-
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -58,26 +58,38 @@ class DevDataSeederTest {
     @Qualifier("seedData")
     org.springframework.boot.CommandLineRunner seedData;
 
+    @Autowired
+    MongoTemplate mongoTemplate;
+    @Autowired
+    PasswordEncoder encoder;
+    @Autowired
+    AuditService audit;
+
+    @Test
+    void upgradesLegacyTestAccountAndInitializesOnlyFirstAdmin() {
+        var collection = mongoTemplate.getCollection("users");
+        var legacy = new org.bson.Document("username", "old-patient")
+            .append("passwordHash", "existing").append("roles", List.of("PATIENT")).append("enabled", true);
+        collection.insertOne(legacy);
+        try {
+            new AccountBootstrap(mongoTemplate, users, encoder, audit, "First@example.com", "FirstPwd.1").run(null);
+            new AccountBootstrap(mongoTemplate, users, encoder, audit, "Other@example.com", "OtherPwd.1").run(null);
+            UserDocument patient = users.findByUsername("old-patient@legacy.invalid").orElseThrow();
+            assertThat(patient.getId()).isEqualTo(legacy.getObjectId("_id").toHexString());
+            assertThat(patient.getPasswordHash()).isEqualTo("existing");
+            patient.disable();
+            assertThat(users.save(patient).isEnabled()).isFalse();
+            assertThat(users.findByUsername("First@example.com")).isPresent();
+            assertThat(users.findByUsername("Other@example.com")).isEmpty();
+        } finally {
+            users.deleteAll();
+        }
+    }
+
     @Test
     void seedsRequiredDataOnlyOnceWithoutOverwritingExistingUsers() throws Exception {
-        BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
-        UserDocument patient = users.findByUsername("patient01").orElseThrow();
-        UserDocument admin = users.findByUsername("admin01").orElseThrow();
-
-        assertThat(users.count()).isEqualTo(2);
-        assertThat(patient.isEnabled()).isTrue();
-        assertThat(patient.getRoles()).containsExactly("PATIENT");
-        assertThat(passwordEncoder.matches("Patient@123", patient.getPasswordHash())).isTrue();
-        assertThat(admin.isEnabled()).isTrue();
-        assertThat(admin.getRoles()).containsExactly("ADMIN");
-        assertThat(passwordEncoder.matches("Admin@123", admin.getPasswordHash())).isTrue();
-        assertThat(admin.getPasswordHash()).startsWith("$2");
-
-        PatientProfileDocument profile = patientProfiles.findByUserId(patient.getId()).orElseThrow();
-        assertThat(patientProfiles.count()).isEqualTo(1);
-        assertThat(profile.getDisplayName()).isEqualTo("测试患者");
-        assertThat(profile.getPhoneMasked()).isNull();
-        assertThat(profile.getBirthDate()).isNull();
+        assertThat(users.count()).isZero();
+        assertThat(patientProfiles.count()).isZero();
 
         List<Department> seededDepartments = departments.findAll();
         assertThat(seededDepartments).extracting(Department::getName)
@@ -90,20 +102,8 @@ class DevDataSeederTest {
                 .allMatch(doctor -> doctor.isActive() && doctor.getSpecialty().equals(department.getName()))
         );
 
-        String patientId = patient.getId();
-        String adminId = admin.getId();
-        String patientHash = patient.getPasswordHash();
-        String adminHash = admin.getPasswordHash();
-        patient.disable();
-        users.save(patient);
-
         seedData.run();
-
-        assertThat(users.count()).isEqualTo(2);
-        assertThat(users.findById(patientId).orElseThrow().isEnabled()).isFalse();
-        assertThat(users.findById(patientId).orElseThrow().getPasswordHash()).isEqualTo(patientHash);
-        assertThat(users.findById(adminId).orElseThrow().getPasswordHash()).isEqualTo(adminHash);
-        assertThat(patientProfiles.count()).isEqualTo(1);
+        assertThat(users.count()).isZero();
         assertThat(departments.count()).isEqualTo(4);
         assertThat(doctors.count()).isEqualTo(4);
     }

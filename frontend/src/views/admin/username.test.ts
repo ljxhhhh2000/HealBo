@@ -10,17 +10,12 @@ describe('admin username normalization', () => {
     expect(normalizeUsername(username)).toBe(expected)
   })
 
-  it.each([' a ', ' ab ', ` a${'u'.repeat(50)} `])(
-    'rejects %j using the trimmed length',
-    (username) => {
-      expect(usernameValidationError(username)).toBe('用户名长度必须为 3–50 个字符')
-    }
-  )
+  it.each([' a ', 'a@', 'a b@example.com'])('rejects invalid email %j', (value) => {
+    expect(usernameValidationError(value)).toBeTruthy()
+  })
 
-  it.each(['abc', 'u'.repeat(50), ' abc ', ` a${'u'.repeat(49)} `])(
-    'accepts a trimmed length within 3–50 characters for %j',
-    (username) => {
-      expect(usernameValidationError(username)).toBeUndefined()
-    }
-  )
+  it('preserves case when trimming an email', () => {
+    expect(normalizeUsername(' Tester@example.com ')).toBe('Tester@example.com')
+    expect(usernameValidationError(' Tester@example.com ')).toBeUndefined()
+  })
 })

@@ -6,13 +6,22 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 
-public final class CurrentUser implements UserDetails {
+public final class CurrentUser implements UserDetails, org.springframework.security.core.CredentialsContainer {
+    private final long sessionVersion;
+    public long sessionVersion() { return sessionVersion; }
     private final String id;
     private final String username;
-    private final String password;
+    private String password;
+    @Override
+    public void eraseCredentials() { password = null; }
     private final Set<String> roles;
 
     public CurrentUser(String id, String username, String password, Set<String> roles) {
+        this(id, username, password, roles, 0);
+    }
+
+    public CurrentUser(String id, String username, String password, Set<String> roles, long sessionVersion) {
+        this.sessionVersion = sessionVersion;
         this.id = id;
         this.username = username;
         this.password = password;

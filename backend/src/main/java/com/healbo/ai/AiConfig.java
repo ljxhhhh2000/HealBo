@@ -26,8 +26,8 @@ public class AiConfig {
     @Bean
     OpenAiEmbeddingModel embeddingModel(AiProperties properties) {
         return OpenAiEmbeddingModel.builder()
-            .baseUrl(properties.baseUrl())
-            .apiKey(properties.apiKey())
+            .baseUrl(properties.embeddingBaseUrl())
+            .apiKey(properties.embeddingApiKey())
             .modelName(properties.embeddingModel())
             .build();
     }
@@ -41,7 +41,7 @@ public class AiConfig {
         return new MilvusKnowledgeStore(
             properties.milvusHost(),
             properties.milvusPort(),
-            "healbo_knowledge",
+            properties.milvusCollection(),
             properties.embeddingDimension()
         );
     }

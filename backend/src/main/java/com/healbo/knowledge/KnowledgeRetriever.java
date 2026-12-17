@@ -23,6 +23,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 
 @Service
 public class KnowledgeRetriever implements ContentRetriever {
@@ -69,7 +70,11 @@ public class KnowledgeRetriever implements ContentRetriever {
         long startedAt = System.nanoTime();
         Response<Embedding> response;
         try {
-            response = model.embed(question);
+            String instruction = properties.embeddingQueryInstruction();
+            String embeddingInput = StringUtils.hasText(instruction)
+                ? "Instruct: " + instruction + "\nQuery:" + question
+                : question;
+            response = model.embed(embeddingInput);
         } catch (RuntimeException exception) {
             modelLogger.log(userId, traceId, "EMBED", properties.embeddingModel(), PROMPT_VERSION,
                 elapsedMs(startedAt), false, 0, null);

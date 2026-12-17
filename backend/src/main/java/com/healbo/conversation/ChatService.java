@@ -1,6 +1,8 @@
 package com.healbo.conversation;
 
 import com.healbo.ai.AnswerSource;
+import com.healbo.ai.EmergencyRuleEngine;
+import com.healbo.ai.GeneralAnswerService;
 import com.healbo.ai.GroundedAnswer;
 import com.healbo.ai.GroundedAnswerService;
 import com.healbo.ai.HospitalQueryTools;
@@ -8,6 +10,8 @@ import com.healbo.ai.ModelCallException;
 import com.healbo.ai.ModelCallLogger;
 import com.healbo.ai.SensitiveDataSanitizer;
 import com.healbo.ai.TraceUtils;
+import com.healbo.ai.TriageResponse;
+import com.healbo.ai.TriageService;
 import com.healbo.booking.AppointmentTools;
 import com.healbo.security.AiRateLimiter;
 import com.healbo.support.HandoffTicketService;
@@ -15,16 +19,24 @@ import com.healbo.support.StaffHelpRequestDetector;
 import dev.langchain4j.agent.tool.Tool;
 import dev.langchain4j.agent.tool.ToolSpecification;
 import dev.langchain4j.agent.tool.ToolSpecifications;
+import dev.langchain4j.data.message.AiMessage;
+import dev.langchain4j.data.message.ChatMessage;
+import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.memory.chat.ChatMemoryProvider;
+import dev.langchain4j.memory.chat.MessageWindowChatMemory;
 import dev.langchain4j.service.tool.DefaultToolExecutor;
 import dev.langchain4j.service.tool.ToolExecutor;
 import dev.langchain4j.service.tool.ToolProvider;
 import dev.langchain4j.service.tool.ToolProviderResult;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.function.Supplier;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -42,18 +54,21 @@ public class ChatService {
     private static final String HANDOFF_STORAGE_FAILED = "暂时无法记录人工协助工单，但不保证会有人工回复，也不保证响应时间。";
     private static final String MODEL_FALLBACK = "AI 服务暂时不可用。" + HANDOFF_RECORDED
         + "如症状紧急，请立即拨打 120 或前往急诊。";
+    private static final Pattern CITATION = Pattern.compile("\\[([1-5])\\]");
 
     private final ConversationRepository conversations;
     private final MessageRepository messages;
     private final GroundedAnswerService answers;
+    private final GeneralAnswerService generalAnswers;
+    private final TriageService triage;
+    private final EmergencyRuleEngine emergencyRules;
+    private final ChatIntentRouter intentRouter = new ChatIntentRouter();
     private final HospitalQueryTools hospitalTools;
     private final SensitiveDataSanitizer sanitizer;
     private final AiRateLimiter rateLimiter;
     private final ModelCallLogger modelLogger;
     private final HandoffTicketService handoffTickets;
     private final AppointmentTools appointmentTools;
-    private final ChatMemoryProvider chatMemoryProvider;
-
     public ChatService(
             ConversationRepository conversations,
             MessageRepository messages,
@@ -63,7 +78,10 @@ public class ChatService {
             AiRateLimiter rateLimiter,
             ModelCallLogger modelLogger,
             HandoffTicketService handoffTickets,
-            AppointmentTools appointmentTools
+            AppointmentTools appointmentTools,
+            GeneralAnswerService generalAnswers,
+            TriageService triage,
+            EmergencyRuleEngine emergencyRules
     ) {
         this.conversations = conversations;
         this.messages = messages;
@@ -74,8 +92,9 @@ public class ChatService {
         this.modelLogger = modelLogger;
         this.handoffTickets = handoffTickets;
         this.appointmentTools = appointmentTools;
-        this.chatMemoryProvider = new ChatMemoryConfig()
-            .chatMemoryProvider(new MongoChatMemoryStore(messages));
+        this.generalAnswers = generalAnswers;
+        this.triage = triage;
+        this.emergencyRules = emergencyRules;
     }
 
     public ConversationDocument createConversation(String patientId, String title) {
@@ -108,17 +127,18 @@ public class ChatService {
 
     public ChatResponse sendMessage(String conversationId, String patientId, String content) {
         ConversationDocument conversation = loadForPatient(conversationId, patientId);
-        if (!rateLimiter.tryAcquire(patientId)) {
-            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Rate limit exceeded");
-        }
         if (content == null || content.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Message content is required");
         }
+        boolean emergency = emergencyRules.evaluate(content).emergency();
+        if (!emergency && !rateLimiter.tryAcquire(patientId)) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Rate limit exceeded");
+        }
         String sanitized = sanitizer.sanitize(content.trim());
-        if (SensitiveDataSanitizer.AMBIGUOUS_NAME_REDACTION.equals(sanitized)) {
+        if (!emergency && SensitiveDataSanitizer.AMBIGUOUS_NAME_REDACTION.equals(sanitized)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请去掉姓名后重新提交消息内容");
         }
-        if (sanitized.isBlank()) {
+        if (!emergency && sanitized.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Message content is required");
         }
 
@@ -126,6 +146,11 @@ public class ChatService {
         String traceId = TraceUtils.currentTraceId();
         MDC.put("traceId", traceId);
         try {
+            if (emergency) {
+                TriageResponse result = triage.evaluate(content, conversationId, patientId);
+                return saveExchange(conversation, "[紧急症状，原文未保存]", Map.of(),
+                    new GroundedAnswer(triageAnswer(result), List.of(), traceId), result);
+            }
             return sendSanitizedMessage(conversation, patientId, sanitized, traceId);
         } finally {
             if (previousTraceId == null) {
@@ -147,32 +172,112 @@ public class ChatService {
             return handoffFallback(conversation, patientId, sanitized, traceId, STAFF_REQUEST_REASON);
         }
 
-        GroundedAnswer answer;
+        List<MessageDocument> recent = messages.findTop18ByConversationIdOrderByCreatedAtDescIdDesc(conversation.getId());
+        MessageDocument previousUser = recent.stream().filter(message -> message.getRole() == MessageDocument.Role.USER)
+            .findFirst().orElse(null);
+        List<ChatIntentRouter.Part> parts = intentRouter.route(sanitized, previousUser);
+        Map<String, Object> routingContext = routingContext(parts);
+        List<ChatMessage> history = recent.reversed().stream()
+            .filter(message -> message.getRole() != MessageDocument.Role.SYSTEM)
+            .map(message -> message.getRole() == MessageDocument.Role.USER
+                ? (ChatMessage) UserMessage.from(message.getContent()) : AiMessage.from(message.getContent()))
+            .toList();
+        // The final exchange is saved below. Model calls keep their working messages in memory.
+        ChatMemoryProvider memory = ignored -> {
+            var window = MessageWindowChatMemory.withMaxMessages(20);
+            history.forEach(window::add);
+            return window;
+        };
+
+        List<String> replies = new ArrayList<>();
+        List<AnswerSource> sources = new ArrayList<>();
+        TriageResponse triageResult = null;
         try {
-            answer = answerWithOneRetry(conversation.getId(), patientId, sanitized);
+            String triageInput = parts.stream().filter(part -> part.intent() == ChatIntentRouter.Intent.TRIAGE)
+                .map(ChatIntentRouter.Part::text).distinct().collect(Collectors.joining("；"));
+            if (!triageInput.isBlank()) {
+                triageResult = withOneRetry(() -> triage.evaluate(triageInput, conversation.getId(), patientId));
+                if (triageResult.result().requiresEmergencyCare()) {
+                    return saveExchange(conversation, sanitized, routingContext,
+                        new GroundedAnswer(triageAnswer(triageResult), List.of(), traceId), triageResult);
+                }
+            }
+            boolean triageShown = false;
+            for (ChatIntentRouter.Part part : parts) {
+                switch (part.intent()) {
+                    case HOSPITAL -> {
+                        GroundedAnswer grounded = withOneRetry(() -> answers.answer(part.text(), null,
+                            conversation.getId(), toolProvider(), memory, patientId, part.reply()));
+                        replies.add(renumberCitations(grounded, sources.size()));
+                        sources.addAll(grounded.sources());
+                    }
+                    case GENERAL -> replies.add(withOneRetry(
+                        () -> generalAnswers.answer(part.text(), history, patientId, traceId)));
+                    case TRIAGE -> {
+                        if (!triageShown) {
+                            replies.add(triageAnswer(triageResult));
+                            triageShown = true;
+                        }
+                    }
+                    case CLARIFY -> {
+                        if (triageResult == null || !"症状".equals(part.topic())) {
+                            replies.add(part.reply());
+                        }
+                    }
+                    default -> replies.add(part.reply());
+                }
+            }
         } catch (ModelCallException exception) {
             return handoffFallback(conversation, patientId, sanitized, traceId, MODEL_FAILURE_REASON);
         }
 
-        if (answer.sources().isEmpty()) {
-            return persistFallback(conversation, sanitized, answer);
-        }
-        return completeResponse(conversation, answer);
+        GroundedAnswer answer = new GroundedAnswer(String.join("\n\n", replies), List.copyOf(sources), traceId);
+        return saveExchange(conversation, sanitized, routingContext, answer, triageResult);
     }
 
-    private GroundedAnswer answerWithOneRetry(String conversationId, String patientId, String sanitized) {
+    private static <T> T withOneRetry(Supplier<T> call) {
         try {
-            return answers.answer(sanitized, null, conversationId, toolProvider(), chatMemoryProvider, patientId);
+            return call.get();
         } catch (ModelCallException firstFailure) {
             if (!firstFailure.isRetryable()) {
                 throw firstFailure;
             }
-            try {
-                return answers.answer(sanitized, null, conversationId, toolProvider(), chatMemoryProvider, patientId);
-            } catch (ModelCallException secondFailure) {
-                throw secondFailure;
-            }
+            return call.get();
         }
+    }
+
+    private static Map<String, Object> routingContext(List<ChatIntentRouter.Part> parts) {
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        metadata.put("hospitalTopics", parts.stream().filter(part -> part.intent() == ChatIntentRouter.Intent.HOSPITAL)
+            .flatMap(part -> ChatIntentRouter.hospitalTopics(part.text()).stream()).distinct().toList());
+        String symptoms = parts.stream().filter(part -> "症状".equals(part.topic()))
+            .map(ChatIntentRouter.Part::text).distinct().collect(Collectors.joining("；"));
+        if (!symptoms.isEmpty()) {
+            int end = symptoms.offsetByCodePoints(0, Math.min(1500, symptoms.codePointCount(0, symptoms.length())));
+            metadata.put("symptomContext", symptoms.substring(0, end));
+        }
+        return metadata;
+    }
+
+    private static String triageAnswer(TriageResponse response) {
+        var result = response.result();
+        String reply = result.reasons().isEmpty()
+            ? result.missingInformation().stream().limit(2).collect(Collectors.joining("\n"))
+            : String.join("\n", result.reasons());
+        if (reply.isBlank()) {
+            reply = "请补充主要不适和症状持续时间，以便判断就医方向。";
+        }
+        return response.handoffMessage() == null ? reply : reply + "\n" + response.handoffMessage();
+    }
+
+    private static String renumberCitations(GroundedAnswer answer, int offset) {
+        if (offset == 0 || answer.sources().isEmpty()) {
+            return answer.answer();
+        }
+        return CITATION.matcher(answer.answer()).replaceAll(match -> {
+            int index = Integer.parseInt(match.group(1));
+            return index <= answer.sources().size() ? "[" + (index + offset) + "]" : match.group();
+        });
     }
 
     private ChatResponse handoffFallback(
@@ -190,37 +295,31 @@ public class ChatService {
             logger.warn("handoff_ticket_failed traceId={} operation=CHAT", safeTrace(traceId));
             responseText = HANDOFF_STORAGE_FAILED;
         }
-        return persistFallback(conversation, sanitized,
-            new GroundedAnswer(responseText, List.of(), traceId));
+        return saveExchange(conversation, sanitized, Map.of(),
+            new GroundedAnswer(responseText, List.of(), traceId), null);
     }
 
-    private ChatResponse persistFallback(
+    private ChatResponse saveExchange(
             ConversationDocument conversation,
             String sanitized,
-            GroundedAnswer answer
+            Map<String, Object> routingContext,
+            GroundedAnswer answer,
+            TriageResponse triageResult
     ) {
         MessageDocument userMessage = MessageDocument.user(conversation.getId(), sanitized);
+        userMessage.setMetadata(routingContext);
         MessageDocument assistantMessage = MessageDocument.assistant(conversation.getId(), answer.answer());
         if (!assistantMessage.getCreatedAt().isAfter(userMessage.getCreatedAt())) {
             assistantMessage.setCreatedAt(userMessage.getCreatedAt().plusMillis(1));
         }
-        messages.saveAll(List.of(userMessage, assistantMessage));
-        return completeResponse(conversation, answer);
-    }
-
-    private ChatResponse completeResponse(ConversationDocument conversation, GroundedAnswer answer) {
-        MessageDocument latestAssistant = messages
-            .findTopByConversationIdAndRoleOrderByCreatedAtDescIdDesc(
-                conversation.getId(), MessageDocument.Role.ASSISTANT)
-            .orElseThrow(() -> new IllegalStateException("Assistant message was not persisted"));
         Map<String, Object> metadata = new LinkedHashMap<>();
         metadata.put("sources", answer.sources().stream().map(ChatService::sourceMetadata).toList());
         metadata.put("traceId", answer.traceId());
-        latestAssistant.setMetadata(metadata);
-        messages.save(latestAssistant);
+        assistantMessage.setMetadata(metadata);
+        messages.saveAll(List.of(userMessage, assistantMessage));
         conversation.touch();
         conversations.save(conversation);
-        return new ChatResponse(conversation.getId(), answer.answer(), answer.sources(), answer.traceId());
+        return new ChatResponse(conversation.getId(), answer.answer(), answer.sources(), answer.traceId(), triageResult);
     }
 
     private ToolProvider toolProvider() {

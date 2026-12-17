@@ -17,6 +17,7 @@ import {
   type FormInstance,
   type FormRules
 } from 'element-plus'
+import { validPassword, passwordHint } from '../../utils/account'
 import { api } from '../../api/http'
 import { normalizeUsername, usernameValidationError } from './username'
 
@@ -38,11 +39,11 @@ const formRef = ref<FormInstance>()
 const form = reactive({
   username: '',
   password: '',
-  role: 'PATIENT' as Role
+  role: 'ADMIN' as Role
 })
 const rules: FormRules = {
   username: [
-    { required: true, whitespace: true, message: '请输入测试账号用户名', trigger: 'blur' },
+    { required: true, whitespace: true, message: '请输入测试账号邮箱', trigger: 'blur' },
     {
       validator: (_rule, value: string, callback) => {
         const error = usernameValidationError(value)
@@ -53,7 +54,7 @@ const rules: FormRules = {
   ],
   password: [
     { required: true, message: '请输入初始密码', trigger: 'blur' },
-    { min: 8, message: '密码长度至少为 8 个字符', trigger: 'blur' }
+    { validator: (_rule, value, callback) => callback(validPassword(value) ? undefined : new Error(passwordHint)), trigger: 'blur' }
   ],
   role: [{ required: true, message: '请选择账号角色', trigger: 'change' }]
 }
@@ -98,12 +99,13 @@ async function createAccount() {
 
 async function confirmDisable(account: TestAccount) {
   if (disablingId.value) return
+  const action = account.enabled ? '禁用' : '启用'
   try {
     await ElMessageBox.confirm(
-      `确定禁用测试账号“${account.username}”吗？禁用后该账号将无法登录。`,
-      '禁用确认',
+      `确定${action}测试账号“${account.username}”吗？`,
+      action + '确认',
       {
-        confirmButtonText: '禁用',
+        confirmButtonText: action,
         cancelButtonText: '取消',
         type: 'warning'
       }
@@ -115,13 +117,13 @@ async function confirmDisable(account: TestAccount) {
   disablingId.value = account.id
   errorMessage.value = ''
   try {
-    await api<TestAccount>(`/admin/accounts/${encodeURIComponent(account.id)}/disable`, {
+    await api<TestAccount>(`/admin/accounts/${encodeURIComponent(account.id)}/${account.enabled ? 'disable' : 'enable'}`, {
       method: 'POST'
     })
-    ElMessage.success('测试账号已禁用')
+    ElMessage.success('测试账号已' + action)
     await loadAccounts()
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '测试账号禁用失败，请稍后重试'
+    errorMessage.value = error instanceof Error ? error.message : '账号状态更新失败，请稍后重试'
   } finally {
     disablingId.value = null
   }
@@ -163,11 +165,11 @@ onMounted(loadAccounts)
         @submit.prevent="createAccount"
       >
         <div class="form-fields">
-          <el-form-item label="用户名" prop="username">
+          <el-form-item label="邮箱" prop="username">
             <el-input
               v-model="form.username"
               name="username"
-              placeholder="3–50 个字符"
+              placeholder="请输入邮箱"
               autocomplete="off"
             />
           </el-form-item>
@@ -177,7 +179,7 @@ onMounted(loadAccounts)
               name="password"
               type="password"
               show-password
-              placeholder="至少 8 个字符"
+              :placeholder="passwordHint"
               autocomplete="new-password"
             />
           </el-form-item>
@@ -203,7 +205,7 @@ onMounted(loadAccounts)
       </template>
       <el-table v-loading="loading" :data="accounts" empty-text="暂无测试账号" stripe>
         <el-table-column prop="id" label="账号编号" min-width="220" show-overflow-tooltip />
-        <el-table-column prop="username" label="用户名" min-width="160" />
+        <el-table-column prop="username" label="登录账号" min-width="160" />
         <el-table-column label="角色" min-width="140">
           <template #default="{ row }">
             <el-tag v-for="role in row.roles" :key="role" :type="role === 'ADMIN' ? 'warning' : 'info'">
@@ -221,16 +223,16 @@ onMounted(loadAccounts)
         <el-table-column label="操作" width="110" fixed="right">
           <template #default="{ row }">
             <el-button
-              v-if="row.enabled"
+              v-if="row.roles.includes('PATIENT')"
               type="danger"
               plain
               :loading="disablingId === row.id"
               :disabled="disablingId !== null"
               @click="confirmDisable(row as TestAccount)"
             >
-              禁用
+              {{ row.enabled ? '禁用' : '启用' }}
             </el-button>
-            <span v-else class="disabled-action">已禁用</span>
+            <span v-else class="disabled-action">—</span>
           </template>
         </el-table-column>
       </el-table>

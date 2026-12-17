@@ -16,6 +16,12 @@ const router = createRouter({
       component: () => import('../layouts/DesktopShell.vue'),
       children: [
         {
+          path: 'account',
+          name: 'account',
+          component: () => import('../views/AccountView.vue'),
+          meta: { title: '账号设置' }
+        },
+        {
           path: '',
           name: 'dashboard',
           component: () => import('../views/DashboardView.vue'),
@@ -87,17 +93,17 @@ router.beforeEach(async (to) => {
   }
 
   const auth = useAuthStore()
-  if (!auth.authenticated) {
-    try {
-      auth.user = await api<CurrentUser>('/me')
-      auth.authenticated = true
-    } catch {
-      auth.user = null
-      auth.authenticated = false
-      return { name: 'login', query: { redirect: to.fullPath } }
-    }
+  try {
+    auth.user = await api<CurrentUser>('/me', { headers: { 'X-User-Action': '1' } })
+    auth.authenticated = true
+  } catch {
+    auth.$reset()
+    return { name: 'login', query: { redirect: to.fullPath } }
   }
 
+  if (auth.user?.roles.includes('ADMIN') && !to.meta.requiresAdmin && to.name !== 'account') {
+    return { name: 'admin-accounts' }
+  }
   if (to.meta.requiresAdmin === true && !auth.user?.roles.includes('ADMIN')) {
     return { name: 'dashboard' }
   }
@@ -107,6 +113,13 @@ router.beforeEach(async (to) => {
 
 router.afterEach((to) => {
   document.title = typeof to.meta.title === 'string' ? `${to.meta.title} · Healbo` : 'Healbo'
+})
+
+window.addEventListener('healbo:unauthorized', () => {
+  const route = router.currentRoute.value
+  if (route.meta.public || !route.name) return
+  useAuthStore().$reset()
+  void router.replace({ name: 'login', query: { redirect: route.fullPath } })
 })
 
 export default router

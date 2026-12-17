@@ -35,17 +35,4 @@ class DemoDeploymentGuardTest {
             .run(ctx -> assertThat(ctx).hasNotFailed());
     }
 
-    @Test
-    void nonLoopbackSeedAccountsRequireExplicitPasswords() {
-        context.withPropertyValues(
-                "healbo.deployment.web-bind-address=0.0.0.0",
-                "healbo.demo.seed-accounts=true",
-                "spring.datasource.password=explicit-database-secret",
-                "healbo.ai.api-key=explicit-model-secret",
-                "healbo.booking.preview-secret=explicit-preview-secret")
-            .run(ctx -> {
-                assertThat(ctx).hasFailed();
-                assertThat(ctx.getStartupFailure()).hasStackTraceContaining("HEALBO_DEMO_PATIENT_PASSWORD");
-            });
-    }
 }

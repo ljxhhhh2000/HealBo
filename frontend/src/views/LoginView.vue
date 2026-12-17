@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
+import { nextTick, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage, type FormRules } from 'element-plus'
+import { ElMessage } from 'element-plus'
+import { passwordHint, validPassword } from '../utils/account'
 import { useAuthStore } from '../stores/auth'
 
 const auth = useAuthStore()
@@ -13,9 +14,19 @@ const loginForm = reactive({
   password: ''
 })
 
-const rules: FormRules = {
-  username: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
-  password: [{ required: true, message: '请输入密码', trigger: 'blur' }]
+const registering = ref(false)
+const phone = ref(false)
+const recovery = ref(false)
+const accountInput = ref<{ focus(): void }>()
+
+async function switchForm(method: boolean) {
+  if (method) phone.value = !phone.value
+  else registering.value = !registering.value
+  loginForm.username = ''
+  loginForm.password = ''
+  recovery.value = false
+  await nextTick()
+  accountInput.value?.focus()
 }
 
 async function handleSubmit() {
@@ -23,11 +34,17 @@ async function handleSubmit() {
 
   loading.value = true
   try {
-    await auth.login(loginForm.username, loginForm.password)
+    if (registering.value && !validPassword(loginForm.password)) {
+      ElMessage.error(passwordHint)
+      return
+    }
+    await auth.login((phone.value ? '+86' : '') + loginForm.username, loginForm.password, registering.value)
     const requestedRedirect = route.query.redirect
     const redirect = typeof requestedRedirect === 'string'
       && requestedRedirect.startsWith('/')
       && !requestedRedirect.startsWith('//')
+      && !requestedRedirect.includes(String.fromCharCode(92))
+      && !!router.resolve(requestedRedirect).name && router.resolve(requestedRedirect).name !== 'login'
       ? requestedRedirect
       : '/'
     await router.replace(redirect)
@@ -44,30 +61,32 @@ async function handleSubmit() {
     <section class="login-panel" aria-labelledby="login-title">
       <div class="brand-mark">H</div>
       <p class="eyebrow">HEALBO DESKTOP</p>
-      <h1 id="login-title">登录 Healbo</h1>
-      <p class="login-intro">使用测试账号进入桌面工作台。</p>
+      <h1 id="login-title">{{ registering ? '患者注册' : '登录 Healbo' }}</h1>
+      <p class="login-intro">{{ registering ? passwordHint : '使用邮箱或手机号登录。' }}</p>
 
       <el-form
         :model="loginForm"
-        :rules="rules"
         label-position="top"
         class="login-form"
         @submit.prevent="handleSubmit"
       >
-        <el-form-item label="用户名" prop="username">
+        <el-form-item :label="phone ? '手机号' : '邮箱'" prop="username">
           <el-input
             v-model="loginForm.username"
             name="username"
             autocomplete="username"
-            placeholder="请输入用户名"
-          />
+            ref="accountInput" required
+            :type="phone ? 'tel' : 'email'"
+            :pattern="phone ? '[0-9]{11}' : undefined"
+            :maxlength="phone ? 11 : 254"
+          ><template v-if="phone" #prepend>+86</template></el-input>
         </el-form-item>
         <el-form-item label="密码" prop="password">
           <el-input
             v-model="loginForm.password"
             name="password"
             type="password"
-            autocomplete="current-password"
+            :autocomplete="registering ? 'new-password' : 'current-password'" required
             placeholder="请输入密码"
             show-password
           />
@@ -79,9 +98,15 @@ async function handleSubmit() {
           native-type="submit"
           :loading="loading"
         >
-          登录
+          {{ registering ? '注册并登录' : '登录' }}
         </el-button>
       </el-form>
+      <div class="actions">
+        <el-button link :disabled="loading" @click="switchForm(true)">切换{{ phone ? '邮箱' : '手机号' }}{{ registering ? '注册' : '登录' }}</el-button>
+        <el-button link :disabled="loading" @click="switchForm(false)">{{ registering ? '返回登录' : '患者注册' }}</el-button>
+        <el-button v-if="!registering" link @click="recovery = true">忘记密码</el-button>
+      </div>
+      <p v-if="recovery" role="status">如需找回密码，请联系院方工作人员</p>
     </section>
   </main>
 </template>
@@ -104,6 +129,7 @@ async function handleSubmit() {
   box-shadow: 0 16px 48px rgb(31 45 61 / 8%);
 }
 
+.actions { display: flex; justify-content: space-between; margin-top: 16px; }
 .brand-mark {
   display: grid;
   width: 44px;

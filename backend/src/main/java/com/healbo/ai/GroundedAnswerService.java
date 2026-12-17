@@ -52,10 +52,29 @@ public class GroundedAnswerService {
             ChatMemoryProvider chatMemoryProvider,
             String userId
     ) {
+        return answer(question, departmentId, memoryId, toolProvider, chatMemoryProvider, userId, NO_SOURCES_ANSWER);
+    }
+
+    public GroundedAnswer answer(
+            String question,
+            Long departmentId,
+            Object memoryId,
+            ToolProvider toolProvider,
+            ChatMemoryProvider chatMemoryProvider,
+            String userId,
+            String noSourcesAnswer
+    ) {
         String traceId = TraceUtils.currentTraceId();
-        List<TextSegment> retrieved = retriever.retrieve(question, departmentId, userId);
+        List<TextSegment> retrieved;
+        try {
+            retrieved = retriever.retrieve(question, departmentId, userId);
+        } catch (ModelCallException exception) {
+            throw exception;
+        } catch (RuntimeException exception) {
+            throw new ModelCallException("Knowledge retrieval failed", exception);
+        }
         if (retrieved.isEmpty()) {
-            return new GroundedAnswer(NO_SOURCES_ANSWER, List.of(), traceId);
+            return new GroundedAnswer(noSourcesAnswer, List.of(), traceId);
         }
 
         ContentRetriever approvedContext = query -> retrieved.stream().map(Content::from).toList();

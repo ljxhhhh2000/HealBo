@@ -14,8 +14,8 @@ export const useAuthStore = defineStore('auth', {
     authenticated: false
   }),
   actions: {
-    async login(username: string, password: string) {
-      await api('/auth/login', {
+    async login(username: string, password: string, register = false) {
+      await api(register ? '/auth/register' : '/auth/login', {
         method: 'POST',
         body: JSON.stringify({ username, password })
       })

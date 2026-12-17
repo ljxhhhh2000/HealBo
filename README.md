@@ -15,7 +15,7 @@ Healbo 是一个面向小型医院的本地研发与演示系统，包含智能�
 
 ## 2. 一键启动
 
-在包含 `infra/` 目录的项目根目录执行：
+先按第 4 节设置首个管理员的邮箱与密码，然后在包含 `infra/` 目录的项目根目录执行：
 
 ```bash
 docker compose -f infra/docker-compose.yml up -d --build
@@ -43,14 +43,13 @@ Foundation, AI, and booking full-stack smoke test -> PASS
 
 默认只绑定本机回环地址 `127.0.0.1`，不会直接暴露到局域网。
 
-## 4. 默认测试账号
+## 4. 测试账号
 
-| 角色 | 用户名 | 密码 |
-|---|---|---|
-| 患者 | `patient01` | `Patient@123` |
-| 管理员 | `admin01` | `Admin@123` |
+首次启动前，部署者设置环境变量 `HEALBO_BOOTSTRAP_ADMIN_EMAIL` 和 `HEALBO_BOOTSTRAP_ADMIN_PASSWORD`。新密码为 8–13 个字符，须包含英文字母、数字和英文 `!` 或 `.`。系统仅在没有管理员时初始化首个账号。已有管理员可在「测试账号」中开通后续账号。
 
-这些账号仅用于本地演示。系统启动时会自动创建模拟科室、医生和测试数据。
+恢复验证脚本还需要通过 `HEALBO_DEMO_PATIENT_USERNAME` 和 `HEALBO_DEMO_PATIENT_PASSWORD` 指定备份中已有的测试患者。
+
+患者在登录页选择「患者注册」，使用邮箱或 +86 手机号注册。邮箱区分大小写。升级已有模拟数据时，普通旧用户名迁移至 `原用户名@legacy.invalid`，遇到无效地址或重名时使用用户 ID 作为邮箱前缀。原密码、账号状态及业务记录保留。
 
 ## 5. 默认功能
 
@@ -94,6 +93,18 @@ docker compose -f infra/docker-compose.yml up -d --build healbo-api
 - `AI_EMBEDDING_DIMENSION` 必须与 Embedding 模型输出维度一致。
 - 更换 Embedding 模型或维度后，需要重新创建 Milvus collection 并重新索引知识。
 - 真实患者数据不得发送给未经合规评估的模型服务。
+
+### 使用本地 Qwen3 向量模型
+
+将 `QWEN_EMBEDDING_MODEL_DIR` 设为包含 `model.safetensors` 的模型目录绝对路径。Windows 路径可写为 `E:/models/Qwen3-Embedding-0.6B`。保留 `.env` 中的对话模型配置，从项目根目录执行以下命令。
+
+```bash
+docker compose --env-file .env -f infra/docker-compose.yml -f infra/docker-compose.embedding-local.yml up -d --build
+```
+
+本地配置会启动 CPU 版 TEI，通过 Docker 内部网络提供向量接口。文档切片和检索问题都由本地 Qwen3 生成 1024 维向量。为控制内存占用，TEI 将单条输入截断至 2048 token。问答生成仍走配置的对话 API，并使用检索到的文档片段作为上下文。
+
+本地模型使用独立的 `healbo_knowledge_qwen3_0_6b` 集合。旧索引保存在原集合中，需要继续检索的旧资料请重新上传并点击「审核并索引」，由本地模型生成新的向量。
 
 ## 7. 常用命令
 
@@ -280,7 +291,7 @@ Milvus 建议至少预留 4 GB 内存。
 ## 12. 安全边界
 
 - 默认仅监听 `127.0.0.1`。
-- 默认账号、数据库密码和模型密钥均为本地演示值。
+- 数据库密码和模型密钥的默认值仅供本地演示。
 - 不得将真实患者姓名、手机号、身份证号或病情数据放入演示环境。
 - 启用真实模型前必须完成服务商合规、数据脱敏、隐私和医疗安全评估。
 - 生产部署前必须修改全部默认密钥，并增加 TLS、访问控制、审计保留和应急响应机制。

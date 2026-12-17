@@ -55,6 +55,10 @@ test('read-only verifier performs only health, reads, and login session creation
         cwd: repository,
         env: {
           ...process.env,
+          HEALBO_BOOTSTRAP_ADMIN_EMAIL: 'admin01@example.invalid',
+          HEALBO_BOOTSTRAP_ADMIN_PASSWORD: 'Example!1',
+          HEALBO_DEMO_PATIENT_USERNAME: 'patient01@example.invalid',
+          HEALBO_DEMO_PATIENT_PASSWORD: 'Example!2',
           HEALBO_BASE_URL: `http://127.0.0.1:${port}`,
           HEALBO_API_URL: `http://127.0.0.1:${port}`,
           HEALBO_VERIFY_DATE: '2026-11-26',
@@ -109,7 +113,7 @@ test('EXIT cleanup finds a synthetic upload by source prefix when its response h
     }
     if (url.pathname === '/api/me') {
       return send(200, {
-        username: request.headers.cookie?.includes('admin01') ? 'admin01' : 'patient01',
+        username: request.headers.cookie?.includes('admin01') ? 'admin01@example.invalid' : 'patient01@example.invalid',
         roles: [request.headers.cookie?.includes('admin01') ? 'ADMIN' : 'PATIENT']
       });
     }
@@ -161,6 +165,10 @@ fi
         env: {
           ...process.env,
           PATH: `${temporary}${delimiter}${process.env.PATH}`,
+          HEALBO_BOOTSTRAP_ADMIN_EMAIL: 'admin01@example.invalid',
+          HEALBO_BOOTSTRAP_ADMIN_PASSWORD: 'Example!1',
+          HEALBO_DEMO_PATIENT_USERNAME: 'patient01@example.invalid',
+          HEALBO_DEMO_PATIENT_PASSWORD: 'Example!2',
           HEALBO_BASE_URL: `http://127.0.0.1:${port}`,
           SMOKE_MAX_ATTEMPTS: '1',
           SMOKE_RETRY_DELAY_SECONDS: '0'

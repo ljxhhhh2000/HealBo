@@ -1,0 +1,2198 @@
+{
+  "source": "docs/superpowers/specs/2026-11-29-healbo-login-upgrade-test-cases.md",
+  "environment": {
+    "browser": "Chrome",
+    "baseURL": "http://127.0.0.1:15173",
+    "fixture": "独立 Compose 数据卷，合成账号，浏览器上下文按用例销毁。原始脱敏快照位于 .superpowers/login-upgrade-run。",
+    "rawEvidence": "工作树根目录 .superpowers 下的浏览器快照，已用 fresh CLI 确认登录方式与提示状态。"
+  },
+  "pages": {
+    "entry": {
+      "url": "/login",
+      "actions": [
+        {
+          "method": "registerMode / switchTo / fill / submit",
+          "uses": [
+            "register",
+            "switch",
+            "email",
+            "phone",
+            "password",
+            "login"
+          ]
+        },
+        {
+          "method": "recover",
+          "uses": [
+            "recover"
+          ]
+        },
+        {
+          "method": "submitWithEnter",
+          "uses": [
+            "password",
+            "login"
+          ]
+        }
+      ],
+      "observations": [
+        "点击切换后焦点落到手机号并显示固定 +86",
+        "快速失败时同一提示可叠加，定位匹配可见的相同文案后取最新一项",
+        "成功提交后的主页或受保护路由由角色决定"
+      ],
+      "pageObject": "LoginPage",
+      "evidencePaths": [
+        ".superpowers/login-upgrade-regression/explore/login.md",
+        ".superpowers/login-upgrade-regression/explore/switch-to-phone.md",
+        ".superpowers/login-upgrade-regression/explore/duplicated-login-notice.md"
+      ],
+      "elements": [
+        {
+          "name": "email",
+          "candidateLocators": [
+            {
+              "type": "label",
+              "value": "邮箱"
+            }
+          ],
+          "evidence": {
+            "role": "textbox"
+          }
+        },
+        {
+          "name": "phone",
+          "candidateLocators": [
+            {
+              "type": "label",
+              "value": "手机号"
+            }
+          ],
+          "evidence": {
+            "role": "textbox"
+          }
+        },
+        {
+          "name": "password",
+          "candidateLocators": [
+            {
+              "type": "label",
+              "value": "密码"
+            }
+          ],
+          "evidence": {
+            "role": "textbox"
+          }
+        },
+        {
+          "name": "login",
+          "candidateLocators": [
+            {
+              "type": "role",
+              "value": "button 登录"
+            }
+          ],
+          "evidence": {
+            "role": "button"
+          }
+        },
+        {
+          "name": "register",
+          "candidateLocators": [
+            {
+              "type": "role",
+              "value": "button 患者注册"
+            }
+          ],
+          "evidence": {
+            "role": "button"
+          }
+        },
+        {
+          "name": "switch",
+          "candidateLocators": [
+            {
+              "type": "role",
+              "value": "button 切换手机号登录 / 切换邮箱登录"
+            }
+          ],
+          "evidence": {
+            "role": "button"
+          }
+        },
+        {
+          "name": "error",
+          "candidateLocators": [
+            {
+              "type": "text",
+              "value": "登录失败，请检查账号和密码"
+            }
+          ],
+          "evidence": {
+            "role": "alert text"
+          }
+        },
+        {
+          "name": "prefix",
+          "candidateLocators": [
+            {
+              "type": "text",
+              "value": "+86"
+            }
+          ],
+          "evidence": {
+            "role": "static text"
+          }
+        },
+        {
+          "name": "recover",
+          "candidateLocators": [
+            {
+              "type": "role",
+              "value": "button 忘记密码"
+            }
+          ],
+          "evidence": {
+            "role": "button"
+          }
+        },
+        {
+          "name": "recovery",
+          "candidateLocators": [
+            {
+              "type": "role",
+              "value": "status"
+            }
+          ],
+          "evidence": {
+            "role": "status"
+          }
+        }
+      ]
+    },
+    "settings": {
+      "url": "/account",
+      "actions": [
+        {
+          "method": "select / saveContact / confirmUnlink",
+          "uses": [
+            "kind",
+            "identifier",
+            "current",
+            "unlink"
+          ]
+        },
+        {
+          "method": "changePassword",
+          "uses": [
+            "current",
+            "newPassword"
+          ]
+        }
+      ],
+      "observations": [
+        "绑定值与错误状态",
+        "新旧标识和密码的真实登录",
+        "多会话保留或拒绝"
+      ],
+      "pageObject": "SettingsPage",
+      "elements": [
+        {
+          "name": "contacts",
+          "candidateLocators": [
+            {
+              "type": "role",
+              "value": "heading 登录方式, within form"
+            }
+          ],
+          "evidence": {
+            "role": "heading"
+          }
+        },
+        {
+          "name": "password",
+          "candidateLocators": [
+            {
+              "type": "role",
+              "value": "heading 修改密码, within form"
+            }
+          ],
+          "evidence": {
+            "role": "heading"
+          }
+        },
+        {
+          "name": "kind",
+          "candidateLocators": [
+            {
+              "type": "role",
+              "value": "combobox 联系方式"
+            }
+          ],
+          "evidence": {
+            "role": "combobox"
+          }
+        },
+        {
+          "name": "identifier",
+          "candidateLocators": [
+            {
+              "type": "label",
+              "value": "新邮箱 / 新手机号（+86）"
+            }
+          ],
+          "evidence": {
+            "role": "textbox"
+          }
+        },
+        {
+          "name": "current",
+          "candidateLocators": [
+            {
+              "type": "label",
+              "value": "当前密码, within intended form"
+            }
+          ],
+          "evidence": {
+            "role": "textbox"
+          }
+        },
+        {
+          "name": "newPassword",
+          "candidateLocators": [
+            {
+              "type": "label",
+              "value": "新密码"
+            }
+          ],
+          "evidence": {
+            "role": "textbox"
+          }
+        },
+        {
+          "name": "unlink",
+          "candidateLocators": [
+            {
+              "type": "role",
+              "value": "button 解绑所选方式"
+            }
+          ],
+          "evidence": {
+            "role": "button"
+          }
+        },
+        {
+          "name": "status",
+          "candidateLocators": [
+            {
+              "type": "role",
+              "value": "status"
+            }
+          ],
+          "evidence": {
+            "role": "status"
+          }
+        }
+      ],
+      "evidencePaths": [
+        ".superpowers/login-upgrade-run/fixture-A-after.md",
+        ".superpowers/login-upgrade-run/TC-CONTACT-017-final.md",
+        ".superpowers/login-upgrade-run/TC-PWD-003-source-after.md"
+      ]
+    },
+    "admin": {
+      "url": "/admin/accounts",
+      "actions": [
+        {
+          "method": "createAdmin",
+          "uses": [
+            "form"
+          ]
+        },
+        {
+          "method": "setEnabled",
+          "uses": [
+            "account",
+            "confirmation"
+          ]
+        },
+        {
+          "method": "openAudit / audit",
+          "uses": [
+            "audit"
+          ]
+        }
+      ],
+      "observations": [
+        "账号角色和状态",
+        "操作人、目标、结果与时间",
+        "旧会话失效"
+      ],
+      "pageObject": "AdminPage",
+      "elements": [
+        {
+          "name": "management",
+          "candidateLocators": [
+            {
+              "type": "role",
+              "value": "heading 测试账号管理"
+            }
+          ],
+          "evidence": {
+            "role": "heading"
+          }
+        },
+        {
+          "name": "account",
+          "candidateLocators": [
+            {
+              "type": "role",
+              "value": "row with exact username cell"
+            }
+          ],
+          "evidence": {
+            "role": "row"
+          }
+        },
+        {
+          "name": "form",
+          "candidateLocators": [
+            {
+              "type": "label",
+              "value": "邮箱 / 初始密码"
+            }
+          ],
+          "evidence": {
+            "role": "textbox"
+          }
+        },
+        {
+          "name": "confirmation",
+          "candidateLocators": [
+            {
+              "type": "role",
+              "value": "dialog 启用确认 / 禁用确认"
+            }
+          ],
+          "evidence": {
+            "role": "dialog"
+          }
+        },
+        {
+          "name": "audit",
+          "candidateLocators": [
+            {
+              "type": "role",
+              "value": "row filtered by actor, target, action and result cells"
+            }
+          ],
+          "evidence": {
+            "role": "row"
+          }
+        }
+      ],
+      "evidencePaths": [
+        ".superpowers/login-upgrade-run/TC-ROLE-002.md",
+        ".superpowers/login-upgrade-run/TC-ADMIN-006-disabled.md",
+        ".superpowers/login-upgrade-run/TC-ADMIN-007-booking-owner-audit.md"
+      ]
+    },
+    "patient": {
+      "url": "/appointments",
+      "actions": [
+        {
+          "method": "book",
+          "uses": [
+            "booking",
+            "day",
+            "department",
+            "appointmentNumber"
+          ]
+        },
+        {
+          "method": "logout",
+          "uses": [
+            "logout"
+          ]
+        },
+        {
+          "method": "openFromMenu",
+          "uses": [
+            "protectedMenu"
+          ]
+        }
+      ],
+      "observations": [
+        "账号和预约归属",
+        "退出、改密、禁用或过期后重新认证",
+        "当前页面没有独立预约详情路由"
+      ],
+      "pageObject": "WorkspacePage",
+      "elements": [
+        {
+          "name": "home",
+          "candidateLocators": [
+            {
+              "type": "role",
+              "value": "heading 智能咨询"
+            }
+          ],
+          "evidence": {
+            "role": "heading"
+          }
+        },
+        {
+          "name": "appointment",
+          "candidateLocators": [
+            {
+              "type": "role",
+              "value": "heading 我的预约"
+            }
+          ],
+          "evidence": {
+            "role": "heading"
+          }
+        },
+        {
+          "name": "booking",
+          "candidateLocators": [
+            {
+              "type": "role",
+              "value": "heading 分诊与预约"
+            }
+          ],
+          "evidence": {
+            "role": "heading"
+          }
+        },
+        {
+          "name": "appointmentNumber",
+          "candidateLocators": [
+            {
+              "type": "text",
+              "value": "预约号"
+            }
+          ],
+          "evidence": {
+            "role": "static text"
+          }
+        },
+        {
+          "name": "day",
+          "candidateLocators": [
+            {
+              "type": "label",
+              "value": "就诊日期"
+            }
+          ],
+          "evidence": {
+            "role": "textbox"
+          }
+        },
+        {
+          "name": "department",
+          "candidateLocators": [
+            {
+              "type": "label",
+              "value": "预约科室"
+            }
+          ],
+          "evidence": {
+            "role": "combobox"
+          }
+        },
+        {
+          "name": "logout",
+          "candidateLocators": [
+            {
+              "type": "role",
+              "value": "button 退出登录"
+            }
+          ],
+          "evidence": {
+            "role": "button"
+          }
+        },
+        {
+          "name": "protectedMenu",
+          "candidateLocators": [
+            {
+              "type": "role",
+              "value": "menuitem 我的预约 / 测试账号"
+            }
+          ],
+          "evidence": {
+            "role": "menuitem"
+          }
+        }
+      ],
+      "evidencePaths": [
+        ".superpowers/login-upgrade-run/TC-CONTACT-001-booking-email.md",
+        ".superpowers/login-upgrade-run/TC-SESSION-010-tab2-after.md",
+        ".superpowers/login-upgrade-run/TC-SESSION-002-before-expiry.md",
+        ".superpowers/login-upgrade-run/booking-entry-disabled.md"
+      ]
+    },
+    "chrome": {
+      "url": "chrome://password-manager/passwords",
+      "title": "Google 密码管理工具",
+      "pageObject": "ChromePasswordManager",
+      "elements": [
+        {
+          "name": "add",
+          "candidateLocators": [
+            {
+              "type": "role",
+              "value": "button 添加"
+            }
+          ],
+          "evidence": {
+            "role": "button"
+          }
+        },
+        {
+          "name": "dialog",
+          "candidateLocators": [
+            {
+              "type": "role",
+              "value": "dialog 添加新密码"
+            }
+          ],
+          "evidence": {
+            "role": "dialog"
+          }
+        },
+        {
+          "name": "site",
+          "candidateLocators": [
+            {
+              "type": "role",
+              "value": "textbox 网站"
+            }
+          ],
+          "evidence": {
+            "role": "textbox"
+          }
+        },
+        {
+          "name": "username",
+          "candidateLocators": [
+            {
+              "type": "role",
+              "value": "textbox 用户名"
+            }
+          ],
+          "evidence": {
+            "role": "textbox"
+          }
+        },
+        {
+          "name": "password",
+          "candidateLocators": [
+            {
+              "type": "css",
+              "value": "input[type=password]"
+            }
+          ],
+          "evidence": {
+            "role": "textbox"
+          }
+        }
+      ],
+      "actions": [
+        {
+          "method": "add",
+          "uses": [
+            "add",
+            "dialog",
+            "site",
+            "username",
+            "password"
+          ]
+        }
+      ],
+      "observations": [
+        "独立新配置添加模拟凭据以后，登录页可由 Chrome 自动填充",
+        "当前浏览器无法把指定新密码填入该改密表单",
+        "Chrome 的输入框为插槽控件。当前页面全局按可访问名称可定位网站和用户名，原生密码输入仅一项。"
+      ],
+      "evidencePaths": [
+        ".superpowers/login-upgrade-run/password-manager-empty-profile.md",
+        ".superpowers/login-upgrade-run/password-manager-add-form.md",
+        ".superpowers/login-upgrade-run/TC-PWD-018-password-manager-login.md",
+        ".superpowers/login-upgrade-run/TC-PWD-019-chrome-attempt.md",
+        ".superpowers/login-upgrade-regression/explore/password-manager-dialog.md"
+      ]
+    }
+  },
+  "cases": {
+    "TC-REG-001": {
+      "line": 17,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/entry.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-REG-001 注册后无需验证即可访问患者页面",
+      "report": "61408a3b64/fast/html/index.html#?testId=a2a3eba492b1b8e90f7d-54bbce638264fd50e86b",
+      "specLine": 8
+    },
+    "TC-REG-002": {
+      "line": 18,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/entry.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-REG-002 注册后无需验证即可访问患者页面",
+      "report": "61408a3b64/fast/html/index.html#?testId=a2a3eba492b1b8e90f7d-ebbbe211b3480b493ae9",
+      "specLine": 8
+    },
+    "TC-REG-003": {
+      "line": 19,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/entry.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-REG-003 邮箱大小写不同可注册为独立患者",
+      "report": "61408a3b64/fast/html/index.html#?testId=a2a3eba492b1b8e90f7d-4a928bea397941e1e75d",
+      "specLine": 30
+    },
+    "TC-REG-004": {
+      "line": 20,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/entry.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-REG-004 已占用的email不能用于注册",
+      "report": "61408a3b64/fast/html/index.html#?testId=a2a3eba492b1b8e90f7d-7646e953fd882b0c9c98",
+      "specLine": 57
+    },
+    "TC-REG-005": {
+      "line": 21,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/entry.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-REG-005 已占用的email不能用于注册",
+      "report": "61408a3b64/fast/html/index.html#?testId=a2a3eba492b1b8e90f7d-4d0ca311318727ef598b",
+      "specLine": 57
+    },
+    "TC-REG-006": {
+      "line": 22,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/entry.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-REG-006 已占用的phone不能用于注册",
+      "report": "61408a3b64/fast/html/index.html#?testId=a2a3eba492b1b8e90f7d-d45cf351bfcbcc52f7b0",
+      "specLine": 57
+    },
+    "TC-REG-007": {
+      "line": 23,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/entry.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-REG-007 拒绝缺失或不完整的注册标识",
+      "report": "61408a3b64/fast/html/index.html#?testId=a2a3eba492b1b8e90f7d-ab2ac2cda6ccd108d4a9",
+      "specLine": 78
+    },
+    "TC-REG-008": {
+      "line": 24,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/entry.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-REG-008 十二位手机号不能成为登录标识",
+      "report": "61408a3b64/fast/html/index.html#?testId=a2a3eba492b1b8e90f7d-a45043a2aae7da211740",
+      "specLine": 93
+    },
+    "TC-REG-009": {
+      "line": 25,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/entry.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-REG-009 拒绝缺失或不完整的注册标识",
+      "report": "61408a3b64/fast/html/index.html#?testId=a2a3eba492b1b8e90f7d-38b8ebbab4b66035a1eb",
+      "specLine": 78
+    },
+    "TC-REG-010": {
+      "line": 26,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/entry.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-REG-010 注册区号固定为 +86",
+      "report": "61408a3b64/fast/html/index.html#?testId=a2a3eba492b1b8e90f7d-07ab77b7992b48df5dd5",
+      "specLine": 117
+    },
+    "TC-REG-011": {
+      "line": 27,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/entry.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-REG-011 并发注册只创建一个归属和会话",
+      "report": "61408a3b64/fast/html/index.html#?testId=a2a3eba492b1b8e90f7d-ca0a3c898d40e07272f8",
+      "specLine": 132
+    },
+    "TC-LOGIN-001": {
+      "line": 28,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/entry.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-LOGIN-001 从共用入口登录对应工作台",
+      "report": "61408a3b64/fast/html/index.html#?testId=a2a3eba492b1b8e90f7d-fea15f017a0f54be7172",
+      "specLine": 165
+    },
+    "TC-LOGIN-002": {
+      "line": 29,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/entry.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-LOGIN-002 从共用入口登录对应工作台",
+      "report": "61408a3b64/fast/html/index.html#?testId=a2a3eba492b1b8e90f7d-e2d3aff05eba89049756",
+      "specLine": 165
+    },
+    "TC-LOGIN-003": {
+      "line": 30,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/entry.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-LOGIN-003 从共用入口登录对应工作台",
+      "report": "61408a3b64/fast/html/index.html#?testId=a2a3eba492b1b8e90f7d-974c5d7e01ea2d62dc2f",
+      "specLine": 165
+    },
+    "TC-LOGIN-004": {
+      "line": 31,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/entry.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-LOGIN-004 切换方式清空密码并聚焦账号",
+      "report": "61408a3b64/fast/html/index.html#?testId=a2a3eba492b1b8e90f7d-43a222fcecd3c4053bcc",
+      "specLine": 191
+    },
+    "TC-LOGIN-005": {
+      "line": 32,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/entry.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-LOGIN-005 切换方式清空密码并聚焦账号",
+      "report": "61408a3b64/fast/html/index.html#?testId=a2a3eba492b1b8e90f7d-86aa1599269f697b089a",
+      "specLine": 191
+    },
+    "TC-LOGIN-006": {
+      "line": 33,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/entry.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-LOGIN-006 切换以后不可沿用旧密码",
+      "report": "61408a3b64/fast/html/index.html#?testId=a2a3eba492b1b8e90f7d-4b1d30e9ce0c84e26407",
+      "specLine": 206
+    },
+    "TC-LOGIN-007": {
+      "line": 34,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/entry.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-LOGIN-007 连续切换均聚焦对应输入框",
+      "report": "61408a3b64/fast/html/index.html#?testId=a2a3eba492b1b8e90f7d-ff94572e70bd0817e35e",
+      "specLine": 223
+    },
+    "TC-LOGIN-008": {
+      "line": 35,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/entry.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-LOGIN-008 邮箱不同大小写不能认证到原账号",
+      "report": "61408a3b64/fast/html/index.html#?testId=a2a3eba492b1b8e90f7d-ca2d108e2530e5af0813",
+      "specLine": 238
+    },
+    "TC-LOGIN-009": {
+      "line": 36,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/entry.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-LOGIN-009 邮箱大小写不同的患者和管理员各自登录",
+      "report": "61408a3b64/fast/html/index.html#?testId=a2a3eba492b1b8e90f7d-456d397a3db372a34b2c",
+      "specLine": 246
+    },
+    "TC-LOGIN-010": {
+      "line": 37,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/entry.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-LOGIN-010 十位手机号不能建立会话",
+      "report": "61408a3b64/fast/html/index.html#?testId=a2a3eba492b1b8e90f7d-0044004e63b097a28781",
+      "specLine": 256
+    },
+    "TC-ROLE-001": {
+      "line": 43,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "blocked",
+      "reason": "当前没有可直接进入的受保护预约详情 URL。"
+    },
+    "TC-ROLE-002": {
+      "line": 44,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/management.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-ROLE-002 管理员登录后返回账号管理",
+      "report": "61408a3b64/fast/html/index.html#?testId=a9916703f81b98e496f1-182bd27b267a7e613f69",
+      "specLine": 167
+    },
+    "TC-ROLE-003": {
+      "line": 45,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/management.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-ROLE-003 患者登录后不进入管理页",
+      "report": "61408a3b64/fast/html/index.html#?testId=a9916703f81b98e496f1-03ef8c333a0da810c4a9",
+      "specLine": 167
+    },
+    "TC-ROLE-004": {
+      "line": 46,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/management.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-ROLE-004 管理员不能从患者预约工作区返回",
+      "report": "61408a3b64/fast/html/index.html#?testId=a9916703f81b98e496f1-4a55c96c04237d1d5815",
+      "specLine": 167
+    },
+    "TC-ROLE-005": {
+      "line": 47,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "blocked",
+      "reason": "当前没有可直接进入的其他账号预约详情 Web URL。"
+    },
+    "TC-ROLE-006": {
+      "line": 48,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "out-of-scope",
+      "reason": "以患者会话直接调用管理禁用接口。"
+    },
+    "TC-ROLE-007": {
+      "line": 49,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "out-of-scope",
+      "reason": "以管理员会话直接调用预约预览接口。"
+    },
+    "TC-ROLE-008": {
+      "line": 50,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "out-of-scope",
+      "reason": "以患者会话直接调用预约预览接口。"
+    },
+    "TC-ROLE-009": {
+      "line": 51,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "blocked",
+      "reason": "当前没有独立预约详情 Web 入口。"
+    },
+    "TC-ROLE-010": {
+      "line": 52,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "out-of-scope",
+      "reason": "以患者会话直接请求他人的预约详情接口。"
+    },
+    "TC-CONTACT-001": {
+      "line": 58,
+      "pages": [
+        "settings",
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/contacts.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-CONTACT-001 绑定手机后两种登录方式显示同一预约",
+      "report": "61408a3b64/fast/html/index.html#?testId=d4f599884e8d1f281150-e0bea77c62c242acb985",
+      "specLine": 14
+    },
+    "TC-CONTACT-002": {
+      "line": 59,
+      "pages": [
+        "settings",
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/contacts.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-CONTACT-002 仅手机号的患者绑定邮箱后可用邮箱登录",
+      "report": "61408a3b64/fast/html/index.html#?testId=d4f599884e8d1f281150-e0dc03df68d4057ad6c6",
+      "specLine": 35
+    },
+    "TC-CONTACT-003": {
+      "line": 60,
+      "pages": [
+        "settings",
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/contacts.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-CONTACT-003 修改联系方式使旧标识失效并保留另一种登录",
+      "report": "61408a3b64/fast/html/index.html#?testId=d4f599884e8d1f281150-793d59ba88eef7f1eb36",
+      "specLine": 55
+    },
+    "TC-CONTACT-004": {
+      "line": 61,
+      "pages": [
+        "settings",
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/contacts.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-CONTACT-004 修改联系方式使旧标识失效并保留另一种登录",
+      "report": "61408a3b64/fast/html/index.html#?testId=d4f599884e8d1f281150-83b95d3bb2c100713cdc",
+      "specLine": 55
+    },
+    "TC-CONTACT-005": {
+      "line": 62,
+      "pages": [
+        "settings",
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/contacts.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-CONTACT-005 解绑后原标识不能登录",
+      "report": "61408a3b64/fast/html/index.html#?testId=d4f599884e8d1f281150-2345520d75068d716f66",
+      "specLine": 74
+    },
+    "TC-CONTACT-006": {
+      "line": 63,
+      "pages": [
+        "settings",
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/contacts.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-CONTACT-006 解绑后原标识不能登录",
+      "report": "61408a3b64/fast/html/index.html#?testId=d4f599884e8d1f281150-077ca9951d6929dc9dd1",
+      "specLine": 74
+    },
+    "TC-CONTACT-007": {
+      "line": 64,
+      "pages": [
+        "settings",
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/contacts.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-CONTACT-007 阻止解绑唯一登录方式",
+      "report": "61408a3b64/fast/html/index.html#?testId=d4f599884e8d1f281150-8e08218d81c809a875a5",
+      "specLine": 92
+    },
+    "TC-CONTACT-008": {
+      "line": 65,
+      "pages": [
+        "settings",
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/contacts.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-CONTACT-008 阻止解绑唯一登录方式",
+      "report": "61408a3b64/fast/html/index.html#?testId=d4f599884e8d1f281150-5fe7cfd67bb075d885c1",
+      "specLine": 92
+    },
+    "TC-CONTACT-009": {
+      "line": 66,
+      "pages": [
+        "settings",
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/contacts.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-CONTACT-009 患者不能绑定管理员已占用的邮箱",
+      "report": "61408a3b64/fast/html/index.html#?testId=d4f599884e8d1f281150-698d1e0e567ba69f82f4",
+      "specLine": 108
+    },
+    "TC-CONTACT-010": {
+      "line": 67,
+      "pages": [
+        "settings",
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/contacts.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-CONTACT-010 不能换绑为其他患者的手机号",
+      "report": "61408a3b64/fast/html/index.html#?testId=d4f599884e8d1f281150-f7a8106f078ed81281e2",
+      "specLine": 126
+    },
+    "TC-CONTACT-011": {
+      "line": 68,
+      "pages": [
+        "settings",
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/contacts.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-CONTACT-011 大小写不同的邮箱仍可独立绑定",
+      "report": "61408a3b64/fast/html/index.html#?testId=d4f599884e8d1f281150-ee99f25fbcff0c7d4dbf",
+      "specLine": 140
+    },
+    "TC-CONTACT-012": {
+      "line": 69,
+      "pages": [
+        "settings",
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/contacts.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-CONTACT-012 错误的当前密码不能绑定手机",
+      "report": "61408a3b64/fast/html/index.html#?testId=d4f599884e8d1f281150-eb38d22cf50e9f8ebf4c",
+      "specLine": 158
+    },
+    "TC-CONTACT-013": {
+      "line": 70,
+      "pages": [
+        "settings",
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/contacts.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-CONTACT-013 不填当前密码不能更换邮箱",
+      "report": "61408a3b64/fast/html/index.html#?testId=d4f599884e8d1f281150-4061d4bbe518b798604f",
+      "specLine": 173
+    },
+    "TC-CONTACT-014": {
+      "line": 71,
+      "pages": [
+        "settings",
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/contacts.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-CONTACT-014 错误密码不能解绑手机号",
+      "report": "61408a3b64/fast/html/index.html#?testId=d4f599884e8d1f281150-547d565a025b52de7f12",
+      "specLine": 186
+    },
+    "TC-CONTACT-015": {
+      "line": 72,
+      "pages": [
+        "settings",
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/contacts.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-CONTACT-015 不足十一位的手机号不能绑定",
+      "report": "61408a3b64/fast/html/index.html#?testId=d4f599884e8d1f281150-6d36154e4ce6d1583806",
+      "specLine": 199
+    },
+    "TC-CONTACT-016": {
+      "line": 73,
+      "pages": [
+        "settings",
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/contacts.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-CONTACT-016 同一种联系方式只有一项绑定",
+      "report": "61408a3b64/fast/html/index.html#?testId=d4f599884e8d1f281150-5cb11112c5c7f9746886",
+      "specLine": 217
+    },
+    "TC-CONTACT-017": {
+      "line": 74,
+      "pages": [
+        "settings",
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/contacts.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-CONTACT-017 并发解绑保留至少一种可用登录方式",
+      "report": "61408a3b64/fast/html/index.html#?testId=d4f599884e8d1f281150-1b08e35d5534b7f5f264",
+      "specLine": 231
+    },
+    "TC-CONTACT-018": {
+      "line": 75,
+      "pages": [
+        "settings",
+        "entry",
+        "patient"
+      ],
+      "status": "out-of-scope",
+      "reason": "以匿名客户端直接提交联系方式接口。"
+    },
+    "TC-CONTACT-019": {
+      "line": 77,
+      "pages": [
+        "settings",
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/contacts.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-CONTACT-019 同一种联系方式只有一项绑定",
+      "report": "61408a3b64/fast/html/index.html#?testId=d4f599884e8d1f281150-1374738770e27c37b996",
+      "specLine": 217
+    },
+    "TC-PWD-001": {
+      "line": 83,
+      "pages": [
+        "entry",
+        "settings",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/passwords.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-PWD-001 改密后两种登录方式都使用相同新密码",
+      "report": "61408a3b64/fast/html/index.html#?testId=64d90e373bd0fe04c0e1-2a1caed4d4cdd0ab08c5",
+      "specLine": 13
+    },
+    "TC-PWD-002": {
+      "line": 84,
+      "pages": [
+        "entry",
+        "settings",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/passwords.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-PWD-002 管理员改密后新密码可登录且旧密码失效",
+      "report": "61408a3b64/fast/html/index.html#?testId=64d90e373bd0fe04c0e1-b3e07c60fdfb4a182fc9",
+      "specLine": 35
+    },
+    "TC-PWD-003": {
+      "line": 85,
+      "pages": [
+        "entry",
+        "settings",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/passwords.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-PWD-003 患者改密只保留发起改密的会话",
+      "report": "61408a3b64/fast/html/index.html#?testId=64d90e373bd0fe04c0e1-4ad7ad55db11ec30c174",
+      "specLine": 50
+    },
+    "TC-PWD-004": {
+      "line": 86,
+      "pages": [
+        "entry",
+        "settings",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/passwords.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-PWD-004 管理员改密撤销另一条管理员会话",
+      "report": "61408a3b64/fast/html/index.html#?testId=64d90e373bd0fe04c0e1-7e1eac6e056c226bbb10",
+      "specLine": 76
+    },
+    "TC-PWD-005": {
+      "line": 87,
+      "pages": [
+        "entry",
+        "settings",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/passwords.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-PWD-005 当前密码错误不影响原密码和其他会话",
+      "report": "61408a3b64/fast/html/index.html#?testId=64d90e373bd0fe04c0e1-e628ea688ed73ea84096",
+      "specLine": 98
+    },
+    "TC-PWD-006": {
+      "line": 88,
+      "pages": [
+        "entry",
+        "settings",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/passwords.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-PWD-006 管理员留空当前密码无法改密",
+      "report": "61408a3b64/fast/html/index.html#?testId=64d90e373bd0fe04c0e1-763a81a9944f0f729be0",
+      "specLine": 116
+    },
+    "TC-PWD-007": {
+      "line": 89,
+      "pages": [
+        "entry",
+        "settings",
+        "patient",
+        "admin"
+      ],
+      "status": "out-of-scope",
+      "reason": "以匿名客户端直接提交改密接口。"
+    },
+    "TC-PWD-008": {
+      "line": 90,
+      "pages": [
+        "entry",
+        "settings",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/passwords.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-PWD-008 注册接受八字符密码",
+      "report": "61408a3b64/fast/html/index.html#?testId=64d90e373bd0fe04c0e1-380ef63ffc2e89166432",
+      "specLine": 136
+    },
+    "TC-PWD-009": {
+      "line": 91,
+      "pages": [
+        "entry",
+        "settings",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/passwords.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-PWD-009 管理员接受十三字符密码",
+      "report": "61408a3b64/fast/html/index.html#?testId=64d90e373bd0fe04c0e1-fd1523bedca17049a0e1",
+      "specLine": 35
+    },
+    "TC-PWD-010": {
+      "line": 92,
+      "pages": [
+        "entry",
+        "settings",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/passwords.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-PWD-010 注册拒绝七字符密码",
+      "report": "61408a3b64/fast/html/index.html#?testId=64d90e373bd0fe04c0e1-53da77055ff495453da1",
+      "specLine": 136
+    },
+    "TC-PWD-011": {
+      "line": 93,
+      "pages": [
+        "entry",
+        "settings",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/passwords.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-PWD-011 拒绝十四字符新密码",
+      "report": "61408a3b64/fast/html/index.html#?testId=64d90e373bd0fe04c0e1-4e5a3b4dfa867482aa3b",
+      "specLine": 165
+    },
+    "TC-PWD-012": {
+      "line": 94,
+      "pages": [
+        "entry",
+        "settings",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/passwords.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-PWD-012 注册拒绝无英文字母的密码",
+      "report": "61408a3b64/fast/html/index.html#?testId=64d90e373bd0fe04c0e1-4e80d3926a110661ce58",
+      "specLine": 136
+    },
+    "TC-PWD-013": {
+      "line": 95,
+      "pages": [
+        "entry",
+        "settings",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/passwords.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-PWD-013 拒绝不含数字的新密码",
+      "report": "61408a3b64/fast/html/index.html#?testId=64d90e373bd0fe04c0e1-a73a1f07296e31e0bc30",
+      "specLine": 165
+    },
+    "TC-PWD-014": {
+      "line": 96,
+      "pages": [
+        "entry",
+        "settings",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/passwords.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-PWD-014 拒绝只有问号作为标点的新密码",
+      "report": "61408a3b64/fast/html/index.html#?testId=64d90e373bd0fe04c0e1-b91efea21c999be1fb03",
+      "specLine": 165
+    },
+    "TC-PWD-015": {
+      "line": 97,
+      "pages": [
+        "entry",
+        "settings",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/passwords.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-PWD-015 注册接受英文句点及附加字符",
+      "report": "61408a3b64/fast/html/index.html#?testId=64d90e373bd0fe04c0e1-453bb9b2e1a604c29676",
+      "specLine": 136
+    },
+    "TC-PWD-016": {
+      "line": 98,
+      "pages": [
+        "entry",
+        "settings",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/passwords.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-PWD-016 全角叹号不能满足英文标点规则",
+      "report": "61408a3b64/fast/html/index.html#?testId=64d90e373bd0fe04c0e1-7f1da21199f0669a8f82",
+      "specLine": 136
+    },
+    "TC-PWD-017": {
+      "line": 99,
+      "pages": [
+        "entry",
+        "settings",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/passwords.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-PWD-017 新密码可通过真实剪贴板粘贴",
+      "report": "61408a3b64/fast/html/index.html#?testId=64d90e373bd0fe04c0e1-4a2a01c134db25a09c39",
+      "specLine": 179
+    },
+    "TC-PWD-018": {
+      "line": 100,
+      "pages": [
+        "entry",
+        "settings",
+        "patient",
+        "admin",
+        "chrome"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/passwords.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-PWD-018 Chrome 密码管理器填充后可登录",
+      "report": "61408a3b64/fast/html/index.html#?testId=64d90e373bd0fe04c0e1-95f69b0a6a2b379de7a8",
+      "specLine": 202
+    },
+    "TC-PWD-019": {
+      "line": 101,
+      "pages": [
+        "entry",
+        "settings",
+        "patient",
+        "admin",
+        "chrome"
+      ],
+      "status": "blocked",
+      "reason": "可用 Chrome 密码管理器无法在改密表单填入当前密码和指定新密码。"
+    },
+    "TC-PWD-020": {
+      "line": 102,
+      "pages": [
+        "entry",
+        "settings",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/entry.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-PWD-020 忘记密码仅展示院方联系说明",
+      "report": "61408a3b64/fast/html/index.html#?testId=a2a3eba492b1b8e90f7d-536f22aaa8ce05c6ffc9",
+      "specLine": 273
+    },
+    "TC-PWD-021": {
+      "line": 103,
+      "pages": [
+        "entry",
+        "settings",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/entry.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-PWD-021 忘记密码仅展示院方联系说明",
+      "report": "61408a3b64/fast/html/index.html#?testId=a2a3eba492b1b8e90f7d-a3ebafee4344c21ebdfd",
+      "specLine": 273
+    },
+    "TC-PWD-022": {
+      "line": 104,
+      "pages": [
+        "entry",
+        "settings",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/entry.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-PWD-022 忘记密码仅展示院方联系说明",
+      "report": "61408a3b64/fast/html/index.html#?testId=a2a3eba492b1b8e90f7d-85ac1547bf21b0e14ea4",
+      "specLine": 273
+    },
+    "TC-ADMIN-001": {
+      "line": 110,
+      "pages": [
+        "admin",
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/management.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-ADMIN-001 首次部署初始化管理员能登录账号管理",
+      "report": "61408a3b64/fast/html/index.html#?testId=a9916703f81b98e496f1-0c708bd129b2699297ac",
+      "specLine": 11
+    },
+    "TC-ADMIN-002": {
+      "line": 111,
+      "pages": [
+        "admin",
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/management.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-ADMIN-002 已有管理员开通新管理员并留下审计",
+      "report": "61408a3b64/fast/html/index.html#?testId=a9916703f81b98e496f1-7969ceed51f3be68a8a5",
+      "specLine": 29
+    },
+    "TC-ADMIN-003": {
+      "line": 112,
+      "pages": [
+        "admin",
+        "entry",
+        "patient"
+      ],
+      "status": "out-of-scope",
+      "reason": "以患者会话直接提交管理员开通接口。"
+    },
+    "TC-ADMIN-004": {
+      "line": 113,
+      "pages": [
+        "admin",
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/management.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-ADMIN-004 已占用患者邮箱不可开通管理员",
+      "report": "61408a3b64/fast/html/index.html#?testId=a9916703f81b98e496f1-99ac8bdad31f18458aea",
+      "specLine": 46
+    },
+    "TC-ADMIN-005": {
+      "line": 114,
+      "pages": [
+        "admin",
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/management.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-ADMIN-005 可开通与患者标识仅大小写不同的管理员",
+      "report": "61408a3b64/fast/html/index.html#?testId=a9916703f81b98e496f1-d82916ef36c821d8cc66",
+      "specLine": 62
+    },
+    "TC-ADMIN-006": {
+      "line": 115,
+      "pages": [
+        "admin",
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/management.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-ADMIN-006 禁用患者使三条旧会话失效并写入审计",
+      "report": "61408a3b64/fast/html/index.html#?testId=a9916703f81b98e496f1-1371cfcaca0e4e2d2e11",
+      "specLine": 79
+    },
+    "TC-ADMIN-007": {
+      "line": 116,
+      "pages": [
+        "admin",
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/management.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-ADMIN-007 恢复患者后旧会话仍无效且原预约保留",
+      "report": "61408a3b64/fast/html/index.html#?testId=a9916703f81b98e496f1-07b184f30ed9fe1ea3af",
+      "specLine": 103
+    },
+    "TC-ADMIN-008": {
+      "line": 117,
+      "pages": [
+        "admin",
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/management.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-ADMIN-008 禁用一条患者会话不影响另一位患者",
+      "report": "61408a3b64/fast/html/index.html#?testId=a9916703f81b98e496f1-11729e26ad2b03864e77",
+      "specLine": 126
+    },
+    "TC-ADMIN-009": {
+      "line": 118,
+      "pages": [
+        "admin",
+        "entry",
+        "patient"
+      ],
+      "status": "out-of-scope",
+      "reason": "对不存在的账号标识直接提交禁用操作，管理页只操作现存列表行。"
+    },
+    "TC-ADMIN-010": {
+      "line": 119,
+      "pages": [
+        "admin",
+        "entry",
+        "patient"
+      ],
+      "status": "out-of-scope",
+      "reason": "对不存在的账号标识直接提交启用操作，管理页只操作现存列表行。"
+    },
+    "TC-ADMIN-011": {
+      "line": 120,
+      "pages": [
+        "admin",
+        "entry",
+        "patient"
+      ],
+      "status": "out-of-scope",
+      "reason": "以患者会话直接提交账号重新启用接口。"
+    },
+    "TC-ADMIN-012": {
+      "line": 121,
+      "pages": [
+        "admin",
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/management.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-ADMIN-012 启用患者不会恢复其唯一的旧会话",
+      "report": "61408a3b64/fast/html/index.html#?testId=a9916703f81b98e496f1-e96e8e1e46b26699cc62",
+      "specLine": 144
+    },
+    "TC-LIMIT-001": {
+      "line": 128,
+      "pages": [
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/limits.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-LIMIT-001 错误密码显示统一提示且无会话",
+      "report": "61408a3b64/fast/html/index.html#?testId=c2300908e66df1e9b675-9ce84e02db7d72bc76a0",
+      "specLine": 15
+    },
+    "TC-LIMIT-002": {
+      "line": 129,
+      "pages": [
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/limits.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-LIMIT-002 不存在的邮箱显示统一提示且无会话",
+      "report": "61408a3b64/fast/html/index.html#?testId=c2300908e66df1e9b675-7324664a8d09300b3047",
+      "specLine": 22
+    },
+    "TC-LIMIT-003": {
+      "line": 130,
+      "pages": [
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/limits.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-LIMIT-003 已禁用患者用正确手机号凭据也收到统一提示",
+      "report": "61408a3b64/fast/html/index.html#?testId=c2300908e66df1e9b675-4fb7e6f6c6595e49b07b",
+      "specLine": 28
+    },
+    "TC-LIMIT-004": {
+      "line": 131,
+      "pages": [
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/limits.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-LIMIT-004 第五次提交正确密码可登录",
+      "report": "61408a3b64/fast/html/index.html#?testId=c2300908e66df1e9b675-25c4a3a978f0a0abdd72",
+      "specLine": 45
+    },
+    "TC-LIMIT-005": {
+      "line": 132,
+      "pages": [
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/limits.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-LIMIT-005 五次失败后一秒内的正确凭据仍被拒绝",
+      "report": "61408a3b64/fast/html/index.html#?testId=c2300908e66df1e9b675-4bd445bfc17a1dbeb6ca",
+      "specLine": 70
+    },
+    "TC-LIMIT-006": {
+      "line": 133,
+      "pages": [
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/timing.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-LIMIT-006 9 分 59 秒仍暂停",
+      "report": "timing-limit-server-clock/html/index.html#?testId=8b144b852b1422c1e11b-afa07d8d85171e624718",
+      "specLine": 150
+    },
+    "TC-LIMIT-007": {
+      "line": 134,
+      "pages": [
+        "entry",
+        "patient"
+      ],
+      "status": "blocked",
+      "reason": "服务端无可控时钟，浏览器无法保证恰在 T+10:00 处理。"
+    },
+    "TC-LIMIT-008": {
+      "line": 135,
+      "pages": [
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/timing.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-LIMIT-008 10 分 01 秒可重新登录",
+      "report": "timing-limit-server-clock/html/index.html#?testId=8b144b852b1422c1e11b-169b0f7c4520372e812a",
+      "specLine": 150
+    },
+    "TC-LIMIT-009": {
+      "line": 136,
+      "pages": [
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/limits.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-LIMIT-009 登录成功重置连续失败次数",
+      "report": "61408a3b64/fast/html/index.html#?testId=c2300908e66df1e9b675-c7631a7d35fecaec245b",
+      "specLine": 45
+    },
+    "TC-LIMIT-010": {
+      "line": 137,
+      "pages": [
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/limits.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-LIMIT-010 邮箱锁定期间同一账号手机号仍可登录",
+      "report": "61408a3b64/fast/html/index.html#?testId=c2300908e66df1e9b675-cc26b3066ef93d6ed579",
+      "specLine": 108
+    },
+    "TC-LIMIT-011": {
+      "line": 138,
+      "pages": [
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/limits.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-LIMIT-011 不同浏览器共享同一标识的暂停状态，另一患者可登录",
+      "report": "61408a3b64/fast/html/index.html#?testId=c2300908e66df1e9b675-9065ad259a30a0725910",
+      "specLine": 119
+    },
+    "TC-LIMIT-012": {
+      "line": 139,
+      "pages": [
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/limits.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-LIMIT-012 大小写不同的邮箱各自限流",
+      "report": "61408a3b64/fast/html/index.html#?testId=c2300908e66df1e9b675-619a780b858c4c91037c",
+      "specLine": 131
+    },
+    "TC-LIMIT-013": {
+      "line": 140,
+      "pages": [
+        "entry",
+        "patient"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/limits.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-LIMIT-013 五次失败后一秒内的正确凭据仍被拒绝",
+      "report": "61408a3b64/fast/html/index.html#?testId=c2300908e66df1e9b675-15f7cb46fcaa0bf1f0d2",
+      "specLine": 70
+    },
+    "TC-LIMIT-014": {
+      "line": 141,
+      "pages": [
+        "entry",
+        "patient"
+      ],
+      "status": "blocked",
+      "reason": "暂停期间再次失败对计数和到期时间的验收口径待确认。"
+    },
+    "TC-SESSION-001": {
+      "line": 147,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/sessions.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-SESSION-001 有效会话刷新后仍能访问本人预约",
+      "report": "61408a3b64/fast/html/index.html#?testId=316fd374235e8aec2ba4-5bda374224f7b7406e97",
+      "specLine": 4
+    },
+    "TC-SESSION-002": {
+      "line": 148,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/timing.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-SESSION-002 患者会话在空闲 29 分 59 秒时仍可访问",
+      "report": "timing-session-network/html/index.html#?testId=8b144b852b1422c1e11b-63f4ef2d9d0ffbb911df",
+      "specLine": 76
+    },
+    "TC-SESSION-003": {
+      "line": 149,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "blocked",
+      "reason": "服务端无可控时钟，浏览器无法保证恰在 T+30:00 处理。"
+    },
+    "TC-SESSION-004": {
+      "line": 150,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/timing.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-SESSION-004 管理员会话在空闲 30 分 01 秒时失效",
+      "report": "timing-session-network/html/index.html#?testId=8b144b852b1422c1e11b-ac572fafcc23d8fb5b26",
+      "specLine": 76
+    },
+    "TC-SESSION-005": {
+      "line": 151,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/timing.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-SESSION-005 第 29 分钟主动访问为会话续期",
+      "report": "timing/html/index.html#?testId=8b144b852b1422c1e11b-86c5f6cfad69dd56aba0",
+      "specLine": 106
+    },
+    "TC-SESSION-006": {
+      "line": 152,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "blocked",
+      "reason": "部署页面没有符合用例前置的周期后台网络请求。"
+    },
+    "TC-SESSION-007": {
+      "line": 153,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "blocked",
+      "reason": "被业务校验拒绝的请求是否续期待确认。"
+    },
+    "TC-SESSION-008": {
+      "line": 154,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/timing.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-SESSION-008 会话到期后刷新并重新登录返回原页面",
+      "report": "timing/html/index.html#?testId=8b144b852b1422c1e11b-3ad5c75fc78f21cec1f2",
+      "specLine": 125
+    },
+    "TC-SESSION-009": {
+      "line": 155,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/sessions.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-SESSION-009 主动退出后访问原受保护页需要登录",
+      "report": "61408a3b64/fast/html/index.html#?testId=316fd374235e8aec2ba4-564cbac67c216f9ba754",
+      "specLine": 20
+    },
+    "TC-SESSION-010": {
+      "line": 156,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/sessions.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-SESSION-010 同一浏览器的第二个标签页同时失效",
+      "report": "61408a3b64/fast/html/index.html#?testId=316fd374235e8aec2ba4-47c32289465c2bc206cc",
+      "specLine": 35
+    },
+    "TC-SESSION-011": {
+      "line": 157,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "implemented",
+      "spec": "tests/e2e/login-upgrade/restart.spec.ts",
+      "steps": "在 spec 按原用例的前置、操作和预期组织",
+      "executed": "passed",
+      "testTitle": "TC-SESSION-011 后端重启使患者和管理员旧会话失效",
+      "report": "5ec23b9b7d/restart/html/index.html#?testId=62be28aa61e216d7fcc8-833070ae616391a2d2d4",
+      "specLine": 10
+    },
+    "TC-SESSION-012": {
+      "line": 158,
+      "pages": [
+        "entry",
+        "patient",
+        "admin"
+      ],
+      "status": "out-of-scope",
+      "reason": "以过期会话直接调用「我的预约」接口。"
+    }
+  },
+  "openQuestions": [
+    "预约详情独立 URL 与预约挂号菜单需要产品路由确认",
+    "浏览器自带密码管理器的改密自动填充能力随浏览器变化",
+    "精确到服务端同一毫秒的边界需要服务端可控时钟"
+  ],
+  "observedDecisions": {
+    "TC-ROLE-004": "当前版本的实际预约操作嵌入受保护的 /chat 工作区，由该入口验证角色重定向。",
+    "TC-REG-008": "未占用的 12 位输入可被截成 11 位并以截断值注册，原始 12 位标识不可注册。"
+  }
+}

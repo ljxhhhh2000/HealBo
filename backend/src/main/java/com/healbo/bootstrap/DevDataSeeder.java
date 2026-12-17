@@ -4,18 +4,12 @@ import com.healbo.hospital.Department;
 import com.healbo.hospital.DepartmentRepository;
 import com.healbo.hospital.Doctor;
 import com.healbo.hospital.DoctorRepository;
-import com.healbo.identity.PatientProfileDocument;
-import com.healbo.identity.PatientProfileRepository;
-import com.healbo.identity.UserDocument;
-import com.healbo.identity.UserRepository;
 import java.util.List;
-import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 @Configuration(proxyBeanMethods = false)
 @Profile("!test")
@@ -25,37 +19,14 @@ public class DevDataSeeder {
 
     @Bean
     CommandLineRunner seedData(
-        UserRepository users,
-        PatientProfileRepository patientProfiles,
         DepartmentRepository departments,
         DoctorRepository doctors,
-        @Value("${healbo.demo.seed-accounts:true}") boolean seedAccounts,
-        @Value("${healbo.demo.patient-password:Patient@123}") String patientPassword,
-        @Value("${healbo.demo.admin-password:Admin@123}") String adminPassword
+        @Value("${healbo.demo.seed-accounts:true}") boolean seedAccounts
     ) {
         return args -> {
             if (!seedAccounts) {
                 return;
             }
-            BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
-            UserDocument patient = users.findByUsername("patient01").orElseGet(() ->
-                users.save(new UserDocument(
-                    "patient01",
-                    passwordEncoder.encode(patientPassword),
-                    Set.of("PATIENT")
-                ))
-            );
-            if (!users.existsByUsername("admin01")) {
-                users.save(new UserDocument(
-                    "admin01",
-                    passwordEncoder.encode(adminPassword),
-                    Set.of("ADMIN")
-                ));
-            }
-            if (patientProfiles.findByUserId(patient.getId()).isEmpty()) {
-                patientProfiles.save(new PatientProfileDocument(patient.getId(), "测试患者"));
-            }
-
             seedDepartmentsAndDoctors(departments, doctors);
         };
     }

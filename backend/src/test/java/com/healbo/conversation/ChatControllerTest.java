@@ -37,7 +37,7 @@ class ChatControllerTest {
         ConversationRepository conversations = mock(ConversationRepository.class);
         ChatService service = new ChatService(
             conversations, mock(MessageRepository.class), null, null, null, null, null,
-            mock(HandoffTicketService.class), mock(AppointmentTools.class)
+            mock(HandoffTicketService.class), mock(AppointmentTools.class), null, null, null
         );
         ConversationDocument conversation = new ConversationDocument();
         ReflectionTestUtils.setField(conversation, "id", "c1");

@@ -17,12 +17,15 @@ interface Doctor {
 
 export interface BookingFixture {
   schedule: BookingSchedule
+  patientEmail: string
   patientApi: APIRequestContext
 }
 
 const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:5173'
-const patientCredentials = { username: 'patient01', password: 'Patient@123' }
-const adminCredentials = { username: 'admin01', password: 'Admin@123' }
+const adminCredentials = {
+  username: process.env.HEALBO_BOOTSTRAP_ADMIN_EMAIL ?? '',
+  password: process.env.HEALBO_BOOTSTRAP_ADMIN_PASSWORD ?? ''
+}
 
 async function jsonResponse<T>(response: APIResponse, expectedStatus: number): Promise<T> {
   const body = await response.text()
@@ -54,6 +57,7 @@ export const test = base.extend<{ bookingFixture: BookingFixture }>({
   bookingFixture: [async ({}, use) => {
     const adminApi = await createRequest.newContext({ baseURL })
     const patientApi = await createRequest.newContext({ baseURL })
+    const patientCredentials = { username: crypto.randomUUID() + '@example.invalid', password: 'Patient!123' }
     let schedule: BookingSchedule | undefined
 
     try {
@@ -62,7 +66,10 @@ export const test = base.extend<{ bookingFixture: BookingFixture }>({
       }).toBe(200)
 
       const adminCsrf = await login(adminApi, adminCredentials.username, adminCredentials.password)
-      await login(patientApi, patientCredentials.username, patientCredentials.password)
+      const csrf = await jsonResponse<{ token: string }>(await patientApi.get('/api/auth/csrf'), 200)
+      await jsonResponse(await patientApi.post('/api/auth/register', {
+        headers: { 'X-XSRF-TOKEN': csrf.token }, data: patientCredentials
+      }), 200)
 
       const departments = await jsonResponse<Department[]>(await adminApi.get('/api/departments'), 200)
       const department = departments.find((item) => item.name === '风湿免疫科' && item.active)
@@ -101,7 +108,7 @@ export const test = base.extend<{ bookingFixture: BookingFixture }>({
       expect(schedule, 'synthetic future schedule').toBeDefined()
       if (!schedule) throw new Error('Could not create a unique synthetic schedule')
 
-      await use({ schedule, patientApi })
+      await use({ schedule, patientApi, patientEmail: patientCredentials.username })
     } finally {
       try {
         if (schedule) {

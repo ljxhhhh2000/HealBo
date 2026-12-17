@@ -1,0 +1,43 @@
+services:
+  healbo-embedding:
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.10
+    command:
+      - --model-id
+      - /model
+      - --served-model-name
+      - Qwen3-Embedding-0.6B
+      - --port
+      - "80"
+      - --max-batch-tokens
+      - "2048"
+    environment:
+      HF_HUB_OFFLINE: "1"
+    volumes:
+      - type: bind
+        source: ${QWEN_EMBEDDING_MODEL_DIR:?Set QWEN_EMBEDDING_MODEL_DIR in .env}
+        target: /model
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - |
+          bash -c 'exec 3<>/dev/tcp/127.0.0.1/80 &&
+          printf "GET /health HTTP/1.0\r\nHost: localhost\r\n\r\n" >&3 &&
+          read -r status <&3 && [[ $$status == *" 200 "* ]]'
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  healbo-api:
+    environment:
+      AI_EMBEDDING_BASE_URL: http://healbo-embedding:80/v1
+      AI_EMBEDDING_API_KEY: ""
+      AI_EMBEDDING_MODEL: Qwen3-Embedding-0.6B
+      AI_EMBEDDING_DIMENSION: "1024"
+      AI_EMBEDDING_QUERY_INSTRUCTION: Given a health service question, retrieve hospital knowledge passages that answer the question
+      MILVUS_COLLECTION: healbo_knowledge_qwen3_0_6b
+    depends_on:
+      healbo-embedding:
+        condition: service_healthy

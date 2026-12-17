@@ -276,13 +276,14 @@ login() {
   local username="$2"
   local password="$3"
   local cookie_jar="$4"
+  local action="${5:-login}"
   local data csrf_token
 
   request "$label CSRF token" 200 GET "$BASE_URL/api/auth/csrf" "$cookie_jar"
   csrf_token="$(json_string_field token)"
   LAST_CSRF_TOKEN="$csrf_token"
-  printf -v data '{"username":"%s","password":"%s"}' "$username" "$password"
-  request "$label login" 200 POST "$BASE_URL/api/auth/login" \
+  data="$(node -e 'process.stdout.write(JSON.stringify({username:process.argv[1],password:process.argv[2]}))' -- "$username" "$password")"
+  request "$label login" 200 POST "$BASE_URL/api/auth/$action" \
     "$cookie_jar" "$data" "$csrf_token"
   require_contains "$label login" "\"username\":\"$username\""
 }
@@ -312,11 +313,13 @@ check_milvus_health
 PATIENT_COOKIES="$TMP_DIR/patient.cookies"
 ADMIN_COOKIES="$TMP_DIR/admin.cookies"
 
-login 'Admin' 'admin01' 'Admin@123' "$ADMIN_COOKIES"
+ADMIN_EMAIL="${HEALBO_BOOTSTRAP_ADMIN_EMAIL:?Set the test administrator email}"
+ADMIN_PASSWORD="${HEALBO_BOOTSTRAP_ADMIN_PASSWORD:?Set the test administrator password}"
+login 'Admin' "$ADMIN_EMAIL" "$ADMIN_PASSWORD" "$ADMIN_COOKIES"
 ADMIN_CSRF_TOKEN="$LAST_CSRF_TOKEN"
 
 request 'Admin /me' 200 GET "$BASE_URL/api/me" "$ADMIN_COOKIES"
-require_contains 'Admin /me' '"username":"admin01"'
+require_contains 'Admin /me' "\"username\":\"$ADMIN_EMAIL\""
 require_contains 'Admin /me' '"ADMIN"'
 
 mock_stats
@@ -349,11 +352,12 @@ fi
 printf 'Mock indexing embedding count -> PASS (%s -> %s)\n' \
   "$EMBEDDING_COUNT_BEFORE_INDEX" "$EMBEDDING_COUNT_AFTER_INDEX"
 
-login 'Patient' 'patient01' 'Patient@123' "$PATIENT_COOKIES"
+PATIENT_EMAIL="smoke-$$-$(date +%s)@example.invalid"
+login 'Patient' "$PATIENT_EMAIL" 'Patient!123' "$PATIENT_COOKIES" register
 PATIENT_CSRF_TOKEN="$LAST_CSRF_TOKEN"
 
 request 'Patient /me' 200 GET "$BASE_URL/api/me" "$PATIENT_COOKIES"
-require_contains 'Patient /me' '"username":"patient01"'
+require_contains 'Patient /me' "\"username\":\"$PATIENT_EMAIL\""
 require_contains 'Patient /me' '"PATIENT"'
 PATIENT_ID="$(json_string_field id)"
 
@@ -374,7 +378,7 @@ CONVERSATION_ID="$(json_string_field id)"
 printf '%s' '{"content":"医院门诊挂号时间为工作日 9:00 至 17:00吗？"}' > "$TMP_DIR/hospital-question.json"
 printf '%s' '{"content":"我的手机号是13900000000，身份证号是110101199001010000，医院门诊挂号时间为工作日 9:00 至 17:00吗？"}' \
   > "$TMP_DIR/sensitive-question.json"
-printf '%s' '{"content":"医保异地报销最新政策是什么"}' > "$TMP_DIR/unknown-policy-question.json"
+printf '%s' '{"content":"本院医保异地报销安排是什么"}' > "$TMP_DIR/unknown-policy-question.json"
 printf '%s' '{"symptoms":"咳嗽两天，手机号是13800138000，身份证号是11010119900101000X。"}' \
   > "$TMP_DIR/routine-triage.json"
 printf '%s' "{\"symptoms\":\"胸痛并且呼吸困难\",\"conversationId\":\"$CONVERSATION_ID\"}" \
@@ -392,7 +396,7 @@ CHAT_COUNT_BEFORE_UNKNOWN_POLICY="$(json_number_field chatCompletionCount)"
 request 'Patient unknown policy question refuses without context' 200 POST \
   "$BASE_URL/api/chat/sessions/$CONVERSATION_ID/messages" "$PATIENT_COOKIES" \
   "@$TMP_DIR/unknown-policy-question.json" "$PATIENT_CSRF_TOKEN"
-require_contains 'Patient unknown policy question refuses without context' '没有找到可靠资料'
+require_contains 'Patient unknown policy question refuses without context' '暂时查不到本院医保报销信息'
 require_contains 'Patient unknown policy question refuses without context' '"sources":[]'
 require_stat_equals 'Unknown policy question makes no chat completion call' chatCompletionCount \
   "$CHAT_COUNT_BEFORE_UNKNOWN_POLICY"
@@ -491,8 +495,8 @@ request 'Patient schedule after creation counts one booking' 200 GET \
   "$PATIENT_COOKIES"
 require_schedule_booked_count 'Creation reserves exactly one slot' "$BOOKING_SCHEDULE_ID" 1
 
-OTHER_PATIENT_USERNAME="smoke-patient-b-$$"
-OTHER_PATIENT_PASSWORD='Smoke@12345'
+OTHER_PATIENT_USERNAME="smoke-patient-b-$$-$(date +%s)@example.invalid"
+OTHER_PATIENT_PASSWORD='Smoke!12345'
 printf '{"username":"%s","password":"%s","role":"PATIENT"}' \
   "$OTHER_PATIENT_USERNAME" "$OTHER_PATIENT_PASSWORD" > "$TMP_DIR/booking-patient-b.json"
 request 'Admin synthetic patient B create' 201 POST \
@@ -573,8 +577,8 @@ request_multipart 'Patient denied knowledge upload' 403 \
 require_contains 'Patient denied knowledge upload' '"code":"FORBIDDEN"'
 
 request 'Admin account list' 200 GET "$BASE_URL/api/admin/accounts" "$ADMIN_COOKIES"
-require_contains 'Admin account list' '"username":"patient01"'
-require_contains 'Admin account list' '"username":"admin01"'
+require_contains 'Admin account list' "\"username\":\"$PATIENT_EMAIL\""
+require_contains 'Admin account list' "\"username\":\"$ADMIN_EMAIL\""
 
 request 'Admin audit records booking success' 200 GET \
   "$BASE_URL/api/admin/audit?action=APPOINTMENT_CREATE" "$ADMIN_COOKIES"

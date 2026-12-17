@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 
 import com.healbo.ai.AiProperties;
 import com.healbo.ai.AiServicesFactory;
+import com.healbo.ai.EmergencyRuleEngine;
 import com.healbo.ai.GroundedAnswerService;
 import com.healbo.ai.HospitalQueryTools;
 import com.healbo.ai.MedicalAnswerSafetyPolicy;
@@ -53,9 +54,6 @@ class ChatServiceEmbeddingFailureTest {
         ReflectionTestUtils.setField(conversation, "id", "c1");
         when(conversations.findById("c1")).thenReturn(Optional.of(conversation));
         when(rateLimiter.tryAcquire("patient-current")).thenReturn(true);
-        when(messages.findTopByConversationIdAndRoleOrderByCreatedAtDescIdDesc(
-            "c1", MessageDocument.Role.ASSISTANT))
-            .thenReturn(Optional.of(MessageDocument.assistant("c1", "persisted answer")));
         when(store.search(any(float[].class), eq(5), isNull())).thenReturn(List.of());
     }
 
@@ -66,26 +64,26 @@ class ChatServiceEmbeddingFailureTest {
 
     @Test
     void transientEmbeddingFailureUsesChatRetryAndRecoversWithoutTicket() {
-        when(model.embed("question"))
+        when(model.embed("本院挂号时间"))
             .thenThrow(transientEmbeddingFailure())
             .thenReturn(Response.from(Embedding.from(new float[] {0.1f, 0.2f})));
 
-        ChatResponse response = service.sendMessage("c1", "patient-current", "question");
+        ChatResponse response = service.sendMessage("c1", "patient-current", "本院挂号时间");
 
-        assertThat(response.answer()).contains("没有找到可靠资料");
-        verify(model, times(2)).embed("question");
+        assertThat(response.answer()).isEqualTo("暂时查不到本院挂号安排");
+        verify(model, times(2)).embed("本院挂号时间");
         verifyNoInteractions(factory, handoffTickets);
     }
 
     @Test
     void secondTransientEmbeddingFailureCreatesOneTicketAndSafeFallback() {
-        when(model.embed("question")).thenThrow(transientEmbeddingFailure());
+        when(model.embed("本院挂号时间")).thenThrow(transientEmbeddingFailure());
 
-        ChatResponse response = service.sendMessage("c1", "patient-current", "question");
+        ChatResponse response = service.sendMessage("c1", "patient-current", "本院挂号时间");
 
         assertThat(response.answer()).contains("已记录人工协助工单", "不保证响应时间")
             .doesNotContain("embedding timed out");
-        verify(model, times(2)).embed("question");
+        verify(model, times(2)).embed("本院挂号时间");
         verify(handoffTickets).create("patient-current", "c1", "MODEL_FAILURE_AFTER_RETRY");
         verifyNoInteractions(factory);
     }
@@ -105,7 +103,8 @@ class ChatServiceEmbeddingFailureTest {
             mock(ModelCallLogger.class), new MedicalAnswerSafetyPolicy());
         return new ChatService(
             conversations, messages, answers, mock(HospitalQueryTools.class), new SensitiveDataSanitizer(),
-            rateLimiter, mock(ModelCallLogger.class), handoffTickets, mock(AppointmentTools.class)
+            rateLimiter, mock(ModelCallLogger.class), handoffTickets, mock(AppointmentTools.class),
+            null, null, new EmergencyRuleEngine()
         );
     }
 }

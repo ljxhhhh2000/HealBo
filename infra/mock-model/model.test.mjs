@@ -179,6 +179,16 @@ test('triage recognizes an emergency without diagnosis or prescription', () => {
   assert.deepEqual(triage.departmentIds, []);
 });
 
+test('simulated triage returns an explicitly named department only if available', () => {
+  const response = createChatCompletion({
+    response_format: { type: 'json_object' },
+    messages: [{ role: 'user', content: '症状：关节疼痛三天，想预约风湿免疫科\n可用科室：\n- 1:内科\n3:风湿免疫科' }]
+  });
+  const triage = JSON.parse(response.choices[0].message.content);
+  assert.deepEqual(triage.departmentIds, [3]);
+  assert.ok(triage.confidence >= 0.6);
+});
+
 test('chat endpoint serves the same response contract over HTTP', async () => {
   const response = await fetch(`${baseUrl}/v1/chat/completions`, {
     method: 'POST',

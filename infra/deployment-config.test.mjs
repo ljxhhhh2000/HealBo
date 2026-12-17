@@ -21,7 +21,7 @@ function validate(env) {
   const cleanEnv = { ...process.env };
   for (const name of [
     'MYSQL_ROOT_PASSWORD', 'MYSQL_PASSWORD', 'MINIO_ROOT_USER', 'MINIO_ROOT_PASSWORD', 'BOOKING_PREVIEW_SECRET',
-    'AI_API_KEY', 'HEALBO_DEMO_PATIENT_PASSWORD', 'HEALBO_DEMO_ADMIN_PASSWORD'
+    'AI_API_KEY'
   ]) delete cleanEnv[name];
   return spawnSync('bash', ['infra/validate-deployment.sh'], {
     cwd: repository,
@@ -53,9 +53,7 @@ test('non-loopback publication accepts explicit non-default secret overrides', (
     MINIO_ROOT_USER: 'test-minio-user',
     MINIO_ROOT_PASSWORD: 'test-minio-secret-1',
     BOOKING_PREVIEW_SECRET: 'test-preview-secret-1',
-    AI_API_KEY: 'test-ai-secret-1',
-    HEALBO_DEMO_PATIENT_PASSWORD: 'TestPatient@1',
-    HEALBO_DEMO_ADMIN_PASSWORD: 'TestAdmin@1'
+    AI_API_KEY: 'test-ai-secret-1'
   });
   assert.equal(result.status, 0, result.stderr);
 });

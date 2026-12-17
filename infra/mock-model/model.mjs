@@ -98,12 +98,19 @@ function isTriageRequest(request) {
 function structuredTriage(request) {
   const userText = messageText(request.messages.findLast((message) => message.role === 'user') ?? {});
   const emergency = EMERGENCY_PATTERN.test(userText);
+  const departmentsFrom = userText.lastIndexOf('可用科室：');
+  const symptomsFrom = userText.lastIndexOf('症状：', departmentsFrom);
+  const symptoms = userText.slice(symptomsFrom + '症状：'.length, departmentsFrom);
+  const departments = [...userText.slice(departmentsFrom + '可用科室：'.length).matchAll(/(?:^|\n)(?:-\s*)?(\d+):([^\r\n]+)/g)];
+  const requested = !emergency && departmentsFrom > symptomsFrom && symptomsFrom !== -1
+    ? departments.find(([, , name]) => symptoms.includes(name.trim()))
+    : undefined;
   return {
-    departmentIds: [],
+    departmentIds: requested ? [Number(requested[1])] : [],
     urgency: emergency ? 'EMERGENCY' : 'ROUTINE',
     reasons: [],
     missingInformation: [],
-    confidence: emergency ? 1 : 0.3,
+    confidence: emergency ? 1 : requested ? 0.9 : 0.3,
     requiresEmergencyCare: emergency
   };
 }
@@ -117,9 +124,14 @@ export function createChatCompletion(request) {
     throw new TypeError('messages must be a non-empty array');
   }
   const prompt = request.messages.map(messageText).join('\n');
+  const userText = latestUserText(request.messages);
+  const generalHelp = request.messages.some((message) => message.role === 'system'
+    && messageText(message).includes('仅回答通用就医知识与一般性健康科普'));
   const content = isTriageRequest(request)
     ? JSON.stringify(structuredTriage(request))
-    : safeGroundedAnswer(retrievedContexts(latestUserText(request.messages)));
+    : generalHelp
+      ? (/预约|挂号/.test(userText) ? '预约挂号是提前选择就诊科室和时间段。' : '这是通用就医知识的模拟回复。')
+      : safeGroundedAnswer(retrievedContexts(userText));
   const model = typeof request.model === 'string' && request.model ? request.model : 'mock-chat';
   const promptTokens = approximateTokens(prompt);
   const completionTokens = approximateTokens(content);

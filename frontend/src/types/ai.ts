@@ -44,6 +44,7 @@ export interface ChatResponse {
   answer: string
   sources: AnswerSource[]
   traceId: string | null
+  triage?: TriageResponse | null
 }
 
 export interface Department {

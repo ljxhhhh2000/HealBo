@@ -1,6 +1,7 @@
 package com.healbo.booking;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -16,6 +17,7 @@ import com.healbo.common.ApiErrorWriter;
 import com.healbo.config.SecurityConfig;
 import com.healbo.identity.CurrentUser;
 import com.healbo.identity.CustomUserDetailsService;
+import com.healbo.identity.SessionActivityFilter;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -34,6 +36,7 @@ import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -62,7 +65,7 @@ class AppointmentControllerTest {
 
         mvc.perform(post("/api/appointments/preview")
                 .param("scheduleId", "7")
-                .with(user(currentPatient()))
+                .with(patientSession())
                 .with(csrf()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.patientId").value("patient-current"))
@@ -89,7 +92,7 @@ class AppointmentControllerTest {
                 .header("X-Trace-Id", "trace-1")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"previewToken\":\"signed-token\",\"patientId\":\"spoofed-patient\"}")
-                .with(user(currentPatient()))
+                .with(patientSession())
                 .with(csrf()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.id").value(42))
@@ -104,7 +107,7 @@ class AppointmentControllerTest {
         mvc.perform(post("/api/me/appointments")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"previewToken\":\"signed-token\"}")
-                .with(user(currentPatient()))
+                .with(patientSession())
                 .with(csrf()))
             .andExpect(status().isBadRequest());
 
@@ -117,7 +120,7 @@ class AppointmentControllerTest {
                 .header("Idempotency-Key", "key-1")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"previewToken\":\"  \"}")
-                .with(user(currentPatient()))
+                .with(patientSession())
                 .with(csrf()))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
@@ -129,7 +132,7 @@ class AppointmentControllerTest {
     void listUsesAuthenticatedPatientIdentity() throws Exception {
         when(appointments.list("patient-current")).thenReturn(List.of(appointmentView()));
 
-        mvc.perform(get("/api/me/appointments").with(user(currentPatient())))
+        mvc.perform(get("/api/me/appointments").with(patientSession()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$[0].id").value(42))
             .andExpect(jsonPath("$[0].patientId").value("patient-current"))
@@ -142,7 +145,7 @@ class AppointmentControllerTest {
     void detailUsesOwnershipScopedServiceLookup() throws Exception {
         when(appointments.get("patient-current", 42L)).thenReturn(appointmentView());
 
-        mvc.perform(get("/api/me/appointments/42").with(user(currentPatient())))
+        mvc.perform(get("/api/me/appointments/42").with(patientSession()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.appointmentNo").value("HB20261124ABCDEF123456"))
             .andExpect(jsonPath("$.startsAt").value("2026-11-25T01:00:00Z"));
@@ -155,7 +158,7 @@ class AppointmentControllerTest {
         when(appointments.get("patient-current", 42L)).thenThrow(
             new ResponseStatusException(HttpStatus.NOT_FOUND, "预约不存在"));
 
-        mvc.perform(get("/api/me/appointments/42").with(user(currentPatient())))
+        mvc.perform(get("/api/me/appointments/42").with(patientSession()))
             .andExpect(status().isNotFound())
             .andExpect(jsonPath("$.message").value("预约不存在"));
     }
@@ -168,7 +171,7 @@ class AppointmentControllerTest {
         mvc.perform(post("/api/me/appointments/42/cancel")
                 .header("Idempotency-Key", "key-1")
                 .header("X-Trace-Id", "trace-1")
-                .with(user(currentPatient()))
+                .with(patientSession())
                 .with(csrf()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.id").value(42))
@@ -180,7 +183,7 @@ class AppointmentControllerTest {
     @Test
     void cancelRejectsMissingIdempotencyKeyBeforeCallingServices() throws Exception {
         mvc.perform(post("/api/me/appointments/42/cancel")
-                .with(user(currentPatient()))
+                .with(patientSession())
                 .with(csrf()))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
@@ -237,7 +240,7 @@ class AppointmentControllerTest {
 
         mvc.perform(post("/api/appointments/preview")
                 .param("scheduleId", "7")
-                .with(user(currentPatient()))
+                .with(patientSession())
                 .with(csrf()))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.code").value("EMERGENCY_CARE_REQUIRED"))
@@ -286,7 +289,7 @@ class AppointmentControllerTest {
                 .header(ApiErrorWriter.TRACE_HEADER, "trace-1")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"previewToken\":\"signed-token\"}")
-                .with(user(currentPatient()))
+                .with(patientSession())
                 .with(csrf()))
             .andExpect(status().is(expectedStatus))
             .andExpect(header().string(ApiErrorWriter.TRACE_HEADER, "trace-1"))
@@ -309,6 +312,14 @@ class AppointmentControllerTest {
             42L, "HB20261124ABCDEF123456", "patient-current", 7L, schedule,
             Instant.parse("2026-11-25T01:00:00Z"),
             AppointmentStatus.CONFIRMED, Instant.parse("2026-11-24T01:00:00Z"), null);
+    }
+
+    private RequestPostProcessor patientSession() {
+        when(userDetailsService.sessionValid(any(CurrentUser.class))).thenReturn(true);
+        return request -> {
+            request.getSession().setAttribute(SessionActivityFilter.LAST_ACTION, System.currentTimeMillis());
+            return user(currentPatient()).postProcessRequest(request);
+        };
     }
 
     private static CurrentUser currentPatient() {

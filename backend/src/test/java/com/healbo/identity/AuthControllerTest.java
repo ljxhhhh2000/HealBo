@@ -51,9 +51,9 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @Import(AuthControllerTest.AdminProbeController.class)
 class AuthControllerTest {
     private static final String TRACE_HEADER = "X-Trace-Id";
-    private static final String PATIENT_USERNAME = "patient01";
+    private static final String PATIENT_USERNAME = "patient01@example.com";
     private static final String PATIENT_PASSWORD = "Patient@123";
-    private static final String ADMIN_USERNAME = "admin01";
+    private static final String ADMIN_USERNAME = "admin01@example.com";
     private static final String ADMIN_PASSWORD = "Admin@123";
 
     @Container
@@ -129,7 +129,7 @@ class AuthControllerTest {
                 .cookie(csrf.cookie())
                 .header("X-XSRF-TOKEN", csrf.token())
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"username\":\"patient01\",\"password\":\"wrong\"}"))
+                .content("{\"username\":\"patient01@example.com\",\"password\":\"wrong\"}"))
             .andExpect(status().isUnauthorized())
             .andReturn();
 
@@ -153,7 +153,7 @@ class AuthControllerTest {
 
         MvcResult result = mvc.perform(post("/api/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"username\":\"patient01\",\"password\":\"Patient@123\"}"))
+                .content("{\"username\":\"patient01@example.com\",\"password\":\"Patient@123\"}"))
             .andExpect(status().isForbidden())
             .andReturn();
 
@@ -169,7 +169,7 @@ class AuthControllerTest {
                 .cookie(csrf.cookie())
                 .header("X-XSRF-TOKEN", "invalid-token")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"username\":\"patient01\",\"password\":\"Patient@123\"}"))
+                .content("{\"username\":\"patient01@example.com\",\"password\":\"Patient@123\"}"))
             .andExpect(status().isForbidden())
             .andReturn();
 
@@ -212,7 +212,7 @@ class AuthControllerTest {
                 .header("Content-Type", "application/json")
                 .header("X-XSRF-TOKEN", csrfToken)
                 .POST(HttpRequest.BodyPublishers.ofString(
-                    "{\"username\":\"patient01\",\"password\":\"Patient@123\"}"))
+                    "{\"username\":\"patient01@example.com\",\"password\":\"Patient@123\"}"))
                 .build(),
             HttpResponse.BodyHandlers.ofString()
         );
@@ -278,8 +278,8 @@ class AuthControllerTest {
     void patientCannotListOrResolveHandoffTickets() throws Exception {
         HandoffTicket ticket = handoffTickets.save(
             new HandoffTicket("synthetic-patient", "synthetic-conversation", "EXPLICIT_STAFF_REQUEST"));
-        saveUser("patient", "Patient@123", Set.of("PATIENT"));
-        AuthenticatedSession authenticated = login("patient", "Patient@123", null);
+        saveUser("patient@example.com", "Patient@123", Set.of("PATIENT"));
+        AuthenticatedSession authenticated = login("patient@example.com", "Patient@123", null);
 
         mvc.perform(get("/api/admin/handoff-tickets").session(authenticated.session())
                 .cookie(authenticated.csrf().cookie()).header("X-XSRF-TOKEN", authenticated.csrf().token()))
@@ -296,8 +296,8 @@ class AuthControllerTest {
     void adminCanListAndResolveHandoffTicket() throws Exception {
         HandoffTicket ticket = handoffTickets.save(
             new HandoffTicket("synthetic-patient", "synthetic-conversation", "EXPLICIT_STAFF_REQUEST"));
-        saveUser("admin", "Admin@123", Set.of("ADMIN"));
-        AuthenticatedSession authenticated = login("admin", "Admin@123", null);
+        saveUser("admin@example.com", "Admin@123", Set.of("ADMIN"));
+        AuthenticatedSession authenticated = login("admin@example.com", "Admin@123", null);
 
         mvc.perform(get("/api/admin/handoff-tickets").session(authenticated.session())
                 .cookie(authenticated.csrf().cookie()).header("X-XSRF-TOKEN", authenticated.csrf().token()))
@@ -327,7 +327,7 @@ class AuthControllerTest {
                 .cookie(csrf.cookie())
                 .header("X-XSRF-TOKEN", csrf.token())
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"username\":\"patient01\",\"password\":\"Patient@123\"}"))
+                .content("{\"username\":\"patient01@example.com\",\"password\":\"Patient@123\"}"))
             .andExpect(status().isUnauthorized())
             .andReturn();
 
@@ -358,21 +358,81 @@ class AuthControllerTest {
     }
 
     @Test
-    void registrationEndpointDoesNotExist() throws Exception {
-        saveUser(PATIENT_USERNAME, PATIENT_PASSWORD, Set.of("PATIENT"));
-        AuthenticatedSession authenticated = login(PATIENT_USERNAME, PATIENT_PASSWORD, null);
-
-        MvcResult result = mvc.perform(post("/api/auth/register")
-                .session(authenticated.session())
-                .cookie(authenticated.csrf().cookie())
-                .header("X-XSRF-TOKEN", authenticated.csrf().token())
+    void registerCreatesAuthenticatedPatient() throws Exception {
+        CsrfTokens csrf = fetchCsrf();
+        var result = mvc.perform(post("/api/auth/register")
+                .cookie(csrf.cookie()).header("X-XSRF-TOKEN", csrf.token())
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"username\":\"new-user\",\"password\":\"Patient@123\"}"))
-            .andExpect(status().isNotFound())
+                .content("{\"username\":\"New@example.com\",\"password\":\"Patient!123\",\"role\":\"ADMIN\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.roles[0]").value("PATIENT"))
             .andReturn();
+        mvc.perform(get("/api/me").session((MockHttpSession) result.getRequest().getSession(false)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.username").value("New@example.com"));
+    }
 
-        assertApiError(result, 404, "NOT_FOUND");
-        assertThat(users.existsByUsername("new-user")).isFalse();
+    @Test
+    void lockedIdentifierRejectsCorrectPasswordButAllowsOtherBoundContact() throws Exception {
+        var patient = new UserDocument("Lock@example.com", new BCryptPasswordEncoder().encode("Password!1"), Set.of("PATIENT"));
+        patient.contacts("Lock@example.com", "+8613900000000");
+        users.save(patient);
+        CsrfTokens csrf = fetchCsrf();
+        for (int attempt = 0; attempt < 6; attempt++) {
+            mvc.perform(post("/api/auth/login").cookie(csrf.cookie()).header("X-XSRF-TOKEN", csrf.token())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(Map.of("username", patient.getUsername(),
+                        "password", attempt == 5 ? "Password!1" : "wrong"))))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.message").value("登录失败，请检查账号和密码"));
+        }
+        login("+8613900000000", "Password!1", null);
+    }
+
+    @Test
+    void contactsPasswordAndDisableShareOneStablePatientId() throws Exception {
+        var first = saveUser("Tester@example.com", "Initial!1", Set.of("PATIENT"));
+        var account = login(first.getUsername(), "Initial!1", null);
+        var other = login(first.getUsername(), "Initial!1", null);
+        var admin = saveUser("tester@example.com", "AdminPass.1", Set.of("ADMIN"));
+        var operator = login(admin.getUsername(), "AdminPass.1", null);
+        mvc.perform(get("/api/me/appointments").session(operator.session())).andExpect(status().isForbidden());
+        mvc.perform(get("/api/schedules").session(operator.session())).andExpect(status().isForbidden());
+        modify(account, "/api/account/contact", Map.of("kind", "email", "currentPassword", "Initial!1"), 400);
+        modify(account, "/api/account/contact", Map.of("kind", "email", "value", admin.getUsername(),
+            "currentPassword", "Initial!1"), 409);
+        modify(account, "/api/account/contact", Map.of("kind", "phone", "value", "+8613800000000",
+            "currentPassword", "Initial!1"), 200);
+        var byPhone = login("+8613800000000", "Initial!1", null);
+        mvc.perform(get("/api/me").session(byPhone.session())).andExpect(jsonPath("$.id").value(first.getId()));
+        modify(account, "/api/account/contact", Map.of("kind", "email", "currentPassword", "Initial!1"), 200);
+        modify(account, "/api/account/password", Map.of("currentPassword", "Initial!1", "newPassword", "Changed.2"), 200);
+        mvc.perform(get("/api/me").session(other.session())).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/me").session(account.session())).andExpect(status().isOk());
+        modify(operator, "/api/admin/accounts/" + first.getId() + "/disable", Map.of(), 200);
+        modify(operator, "/api/admin/accounts/" + first.getId() + "/enable", Map.of(), 200);
+        mvc.perform(get("/api/me").session(account.session())).andExpect(status().isUnauthorized());
+        login("+8613800000000", "Changed.2", null);
+    }
+
+    @Test
+    void onlySuccessfulForegroundRequestsRenewSession() throws Exception {
+        saveUser(PATIENT_USERNAME, PATIENT_PASSWORD, Set.of("PATIENT"));
+        var session = login(PATIENT_USERNAME, PATIENT_PASSWORD, null).session();
+        long old = System.currentTimeMillis() - 29 * 60_000;
+        session.setAttribute(SessionActivityFilter.LAST_ACTION, old);
+        mvc.perform(get("/api/me").session(session)).andExpect(status().isOk());
+        assertThat(session.getAttribute(SessionActivityFilter.LAST_ACTION)).isEqualTo(old);
+        mvc.perform(get("/api/me").session(session).header("X-User-Action", "1")).andExpect(status().isOk());
+        assertThat((Long) session.getAttribute(SessionActivityFilter.LAST_ACTION)).isGreaterThan(old);
+        session.setAttribute(SessionActivityFilter.LAST_ACTION, System.currentTimeMillis() - 30 * 60_000);
+        mvc.perform(get("/api/me").session(session)).andExpect(status().isUnauthorized());
+    }
+
+    private void modify(AuthenticatedSession session, String url, Map<String, String> data, int expected)
+            throws Exception {
+        mvc.perform(post(url).session(session.session()).cookie(session.csrf().cookie())
+                .header("X-XSRF-TOKEN", session.csrf().token()).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(data)))
+            .andExpect(status().is(expected));
     }
 
     private UserDocument saveUser(String username, String password, Set<String> roles) {

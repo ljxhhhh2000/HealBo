@@ -23,11 +23,6 @@ defaults=(
   root_local_only healbo_local_only minioadmin minioadmin
   local-preview-secret-change-me local-test-key
 )
-if [[ "${HEALBO_DEMO_SEED_ACCOUNTS:-true}" != "false" ]]; then
-  required+=(HEALBO_DEMO_PATIENT_PASSWORD HEALBO_DEMO_ADMIN_PASSWORD)
-  defaults+=(Patient@123 Admin@123)
-fi
-
 missing=()
 for index in "${!required[@]}"; do
   name="${required[$index]}"
@@ -40,7 +35,6 @@ done
 if ((${#missing[@]} > 0)); then
   printf 'Non-loopback publication rejected: explicit secret overrides are required for: %s\n' \
     "${missing[*]}" >&2
-  printf 'Set HEALBO_DEMO_SEED_ACCOUNTS=false to disable seeded demo accounts.\n' >&2
   exit 2
 fi
 

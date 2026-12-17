@@ -53,6 +53,23 @@ class KnowledgeRetrieverTest {
     }
 
     @Test
+    void addsConfiguredInstructionOnlyToSearchInput() {
+        AiProperties localModel = new AiProperties(
+            "http://chat.example/v1", "test-key", "test-chat", "Qwen3-Embedding-0.6B",
+            2, "localhost", 19530, "http://localhost:9090/v1", null,
+            "Retrieve relevant hospital passages", "healbo_knowledge_qwen3_0_6b");
+        var localRetriever = new KnowledgeRetriever(
+            model, store, chunks, documents, modelLogger, localModel, retrievalProperties);
+        String embeddingInput = "Instruct: Retrieve relevant hospital passages\nQuery:挂号时间";
+        when(model.embed(embeddingInput)).thenReturn(Response.from(Embedding.from(VECTOR)));
+        when(store.search(VECTOR, 5, null)).thenReturn(List.of());
+
+        assertThat(localRetriever.retrieve("挂号时间")).isEmpty();
+
+        verify(model).embed(embeddingInput);
+    }
+
+    @Test
     void logsOneEmbeddingCallWithTraceModelAndTokenUsage() {
         MDC.put("traceId", "embedding-trace");
         when(model.embed("问题")).thenReturn(Response.from(Embedding.from(VECTOR), new TokenUsage(5)));

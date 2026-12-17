@@ -9,6 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -216,6 +217,11 @@ public class GlobalExceptionHandler {
     ) {
         return errorWriter.response(
             request, HttpStatus.FORBIDDEN, "FORBIDDEN", "Access denied", null);
+    }
+
+    @ExceptionHandler(OptimisticLockingFailureException.class)
+    public ResponseEntity<ApiError> concurrentChange(HttpServletRequest request) {
+        return errorWriter.response(request, HttpStatus.CONFLICT, "账号已更新，请刷新后重试");
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)

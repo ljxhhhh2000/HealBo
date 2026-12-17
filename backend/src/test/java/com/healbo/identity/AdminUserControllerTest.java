@@ -42,18 +42,18 @@ import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import org.springframework.security.test.context.support.WithMockUser;
 
 @WebMvcTest(AdminUserController.class)
 @Import({SecurityConfig.class, ApiErrorWriter.class, CustomUserDetailsService.class})
 class AdminUserControllerTest {
     private static final String TRACE_HEADER = ApiErrorWriter.TRACE_HEADER;
     private static final String TRACE_VALUE = "admin-account-trace";
-    private static final String PASSWORD = "Password@123";
+    private static final String PASSWORD = "Password!123";
     private static final String ENCODED_PASSWORD = "$2a$10$encoded-test-password";
 
     @Autowired
@@ -123,7 +123,7 @@ class AdminUserControllerTest {
         mvc.perform(post("/api/admin/accounts")
                 .with(csrf())
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(accountJson("patient02", PASSWORD, "PATIENT")))
+                .content(accountJson("patient02@example.com", PASSWORD, "PATIENT")))
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.code").value("FORBIDDEN"));
 
@@ -144,17 +144,17 @@ class AdminUserControllerTest {
         MvcResult result = mvc.perform(post("/api/admin/accounts")
                 .with(csrf())
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(accountJson("testuser", PASSWORD, role)))
+                .content(accountJson("testuser@example.com", PASSWORD, role)))
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.id").value("created-user"))
-            .andExpect(jsonPath("$.username").value("testuser"))
+            .andExpect(jsonPath("$.username").value("testuser@example.com"))
             .andExpect(jsonPath("$.roles[0]").value(role))
             .andExpect(jsonPath("$.enabled").value(true))
             .andReturn();
 
         ArgumentCaptor<UserDocument> saved = ArgumentCaptor.forClass(UserDocument.class);
         verify(users).save(saved.capture());
-        assertThat(saved.getValue().getUsername()).isEqualTo("testuser");
+        assertThat(saved.getValue().getUsername()).isEqualTo("testuser@example.com");
         assertThat(saved.getValue().getPasswordHash()).isEqualTo(ENCODED_PASSWORD);
         assertThat(saved.getValue().getPasswordHash()).isNotEqualTo(PASSWORD);
         assertThat(saved.getValue().getRoles()).containsExactly(role);
@@ -216,13 +216,13 @@ class AdminUserControllerTest {
     @Test
     @WithMockUser(roles = "ADMIN")
     void duplicateUsernameReturnsStableConflictWithoutEncodingOrSaving() throws Exception {
-        when(users.existsByUsername("patient02")).thenReturn(true);
+        when(users.existsByUsername("patient02@example.com")).thenReturn(true);
 
         MvcResult result = mvc.perform(post("/api/admin/accounts")
                 .with(csrf())
                 .header(TRACE_HEADER, TRACE_VALUE)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(accountJson("patient02", PASSWORD, "PATIENT")))
+                .content(accountJson("patient02@example.com", PASSWORD, "PATIENT")))
             .andExpect(status().isConflict())
             .andReturn();
 
@@ -236,14 +236,14 @@ class AdminUserControllerTest {
     @Test
     @WithMockUser(roles = "ADMIN")
     void duplicateUsernameRaceReturnsStableConflict() throws Exception {
-        when(users.existsByUsername("patient02")).thenReturn(false);
+        when(users.existsByUsername("patient02@example.com")).thenReturn(false);
         when(users.save(any(UserDocument.class))).thenThrow(new DataIntegrityViolationException(
             "E11000 duplicate key error collection: users index: username_1"));
 
         MvcResult result = mvc.perform(post("/api/admin/accounts")
                 .with(csrf())
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(accountJson("patient02", PASSWORD, "PATIENT")))
+                .content(accountJson("patient02@example.com", PASSWORD, "PATIENT")))
             .andExpect(status().isConflict())
             .andReturn();
 
@@ -327,15 +327,15 @@ class AdminUserControllerTest {
 
     private static Stream<Arguments> validAccountBoundaries() {
         return Stream.of(
-            Arguments.of("abc", "12345678", "PATIENT"),
-            Arguments.of("u".repeat(50), "12345678", "ADMIN")
+            Arguments.of("abc@test.com", "A123456!", "PATIENT"),
+            Arguments.of("u".repeat(50) + "@test.com", "Abc123456789.", "ADMIN")
         );
     }
 
     private static Stream<Arguments> validPaddedUsernames() {
         return Stream.of(
-            Arguments.of(" abc ", "abc"),
-            Arguments.of(" a" + "u".repeat(49) + " ", "a" + "u".repeat(49))
+            Arguments.of(" Abc@test.com ", "Abc@test.com"),
+            Arguments.of(" a" + "u".repeat(49) + "@test.com ", "a" + "u".repeat(49) + "@test.com")
         );
     }
 
@@ -347,12 +347,12 @@ class AdminUserControllerTest {
             Arguments.of(accountJson(" ab ", PASSWORD, "PATIENT"), "username"),
             Arguments.of(accountJson(" a" + "u".repeat(50) + " ", PASSWORD, "PATIENT"), "username"),
             Arguments.of(accountJson("   ", PASSWORD, "PATIENT"), "username"),
-            Arguments.of("{\"password\":\"Password@123\",\"role\":\"PATIENT\"}", "username"),
-            Arguments.of(accountJson("testuser", "1234567", "PATIENT"), "password"),
-            Arguments.of(accountJson("testuser", "        ", "PATIENT"), "password"),
-            Arguments.of("{\"username\":\"testuser\",\"password\":\"Password@123\"}", "role"),
-            Arguments.of(accountJson("testuser", PASSWORD, "SUPER_ADMIN"), "role"),
-            Arguments.of(accountJson("testuser", PASSWORD, "patient"), "role")
+            Arguments.of("{\"password\":\"Password!123\",\"role\":\"PATIENT\"}", "username"),
+            Arguments.of(accountJson("testuser@example.com", "1234567", "PATIENT"), "password"),
+            Arguments.of(accountJson("testuser@example.com", "        ", "PATIENT"), "password"),
+            Arguments.of("{\"username\":\"testuser@example.com\",\"password\":\"Password!123\"}", "role"),
+            Arguments.of(accountJson("testuser@example.com", PASSWORD, "SUPER_ADMIN"), "role"),
+            Arguments.of(accountJson("testuser@example.com", PASSWORD, "patient"), "role")
         );
     }
 

@@ -9,6 +9,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.NoSuchElementException;
@@ -17,6 +18,8 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -46,7 +49,8 @@ public class AdminUserController {
 
     public record CreateAccountRequest(
         @NotBlank(message = "Username is required")
-        @Size(min = 3, max = 50, message = "Username must be 3-50 characters")
+        @Pattern(regexp = AccountRules.EMAIL_PATTERN)
+        @Size(max = 254)
         String username,
 
         @NotBlank(message = "Password is required")
@@ -64,6 +68,17 @@ public class AdminUserController {
         }
     }
 
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ApiError> invalidAccount(MethodArgumentNotValidException exception,
+                                                    HttpServletRequest request) {
+        var binding = exception.getBindingResult();
+        String target = binding.getTarget() instanceof CreateAccountRequest account ? account.username() : null;
+        audit.currentFailure("ACCOUNT_CREATE", "ACCOUNT", target, null);
+        var errors = new LinkedHashMap<String, String>();
+        binding.getFieldErrors().forEach(error -> errors.put(error.getField(), error.getDefaultMessage()));
+        return errorWriter.response(request, HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "请检查账号信息", errors);
+    }
+
     @GetMapping
     public List<AdminUserView> listAccounts() {
         return users.findAll().stream().map(AdminUserView::from).toList();
@@ -75,7 +90,14 @@ public class AdminUserController {
             HttpServletRequest servletRequest
     ) {
         String username = request.username();
+        try {
+            AccountRules.checkPassword(request.password());
+        } catch (RuntimeException exception) {
+            audit.currentFailure("ACCOUNT_CREATE", "ACCOUNT", username, null);
+            throw exception;
+        }
         if (users.existsByUsername(username)) {
+            audit.currentFailure("ACCOUNT_CREATE", "ACCOUNT", username, null);
             return duplicateResponse(servletRequest);
         }
 
@@ -86,8 +108,10 @@ public class AdminUserController {
         );
         try {
             UserDocument saved = users.save(user);
+            audit.currentSuccess("ACCOUNT_CREATE", "ACCOUNT", saved.getId(), null);
             return ResponseEntity.status(HttpStatus.CREATED).body(AdminUserView.from(saved));
         } catch (DataIntegrityViolationException exception) {
+            audit.currentFailure("ACCOUNT_CREATE", "ACCOUNT", username, null);
             if (!isDuplicateUsername(exception)) {
                 throw exception;
             }
@@ -97,17 +121,29 @@ public class AdminUserController {
 
     @PostMapping("/{id}/disable")
     public AdminUserView disableAccount(@PathVariable String id) {
+        return changeEnabled(id, false);
+    }
+
+    @PostMapping("/{id}/enable")
+    public AdminUserView enableAccount(@PathVariable String id) {
+        return changeEnabled(id, true);
+    }
+
+    private AdminUserView changeEnabled(String id, boolean enabled) {
+        String action = enabled ? "ACCOUNT_ENABLE" : "ACCOUNT_DISABLE";
         try {
             UserDocument user = users.findById(id)
                 .orElseThrow(() -> new NoSuchElementException("User not found"));
-            user.disable();
+            if (!user.getRoles().equals(Set.of("PATIENT"))) throw AccountRules.invalid("仅可管理患者状态");
+            if (enabled) user.enable();
+            else user.disable();
             AdminUserView view = AdminUserView.from(users.save(user));
-            audit.currentSuccess("ACCOUNT_DISABLE", "ACCOUNT", id,
-                new AuditDetails(null, null, null, null, null, null, "DISABLED",
+            audit.currentSuccess(action, "ACCOUNT", id,
+                new AuditDetails(null, null, null, null, null, null, enabled ? "ENABLED" : "DISABLED",
                     null, null, null, null));
             return view;
         } catch (RuntimeException exception) {
-            audit.currentFailure("ACCOUNT_DISABLE", "ACCOUNT", id,
+            audit.currentFailure(action, "ACCOUNT", id,
                 new AuditDetails(null, null, null, null, null, null,
                     exception instanceof NoSuchElementException ? "NOT_FOUND" : "FAILURE",
                     null, null, null, null));

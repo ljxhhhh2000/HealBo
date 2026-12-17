@@ -10,7 +10,7 @@ const router = useRouter()
 const loggingOut = ref(false)
 const isAdmin = computed(() => auth.user?.roles.includes('ADMIN') === true)
 const fullWidthRoute = computed(
-  () => route.name === 'chat' || String(route.name ?? '').startsWith('admin-')
+  () => route.name === 'account' || route.name === 'chat' || String(route.name ?? '').startsWith('admin-')
 )
 
 async function handleLogout() {
@@ -37,9 +37,9 @@ async function handleLogout() {
       </div>
 
       <el-menu :default-active="route.path" router class="top-navigation" mode="horizontal">
-        <el-menu-item index="/chat">智能咨询</el-menu-item>
-        <el-menu-item index="/booking" disabled>预约挂号</el-menu-item>
-        <el-menu-item index="/appointments">我的预约</el-menu-item>
+        <el-menu-item v-if="!isAdmin" index="/chat">智能咨询</el-menu-item>
+        <el-menu-item v-if="!isAdmin" index="/booking" disabled>预约挂号</el-menu-item>
+        <el-menu-item v-if="!isAdmin" index="/appointments">我的预约</el-menu-item>
         <el-menu-item v-if="isAdmin" index="/admin/departments">科室管理</el-menu-item>
         <el-menu-item v-if="isAdmin" index="/admin/doctors">医生管理</el-menu-item>
         <el-menu-item v-if="isAdmin" index="/admin/schedules">排班管理</el-menu-item>
@@ -50,6 +50,7 @@ async function handleLogout() {
       </el-menu>
 
       <div class="account-area">
+        <router-link to="/account">账号设置</router-link>
         <span class="username">{{ auth.user?.username }}</span>
         <el-button link :loading="loggingOut" @click="handleLogout">退出登录</el-button>
       </div>

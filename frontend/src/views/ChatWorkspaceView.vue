@@ -3,7 +3,6 @@ import { computed, onMounted, ref } from 'vue'
 import { ElAlert, ElEmpty, ElMessage } from 'element-plus'
 import {
   createConversation,
-  evaluateTriage,
   listConversations,
   loadConversation,
   sendMessage
@@ -110,22 +109,21 @@ async function submitMessage() {
   handoffMessage.value = ''
   resetBookingState()
   try {
-    await sendMessage(conversationId, content)
+    const response = await sendMessage(conversationId, content)
     draft.value = ''
     const session = await loadConversation(conversationId)
     if (selectedId.value === conversationId) messages.value = session.messages
 
-    const response = await evaluateTriage(content, conversationId)
-    if (selectedId.value === conversationId) {
-      triageResult.value = response.result
-      handoffMessage.value = response.handoffMessage ?? ''
-      bookingDepartmentId.value = response.result.requiresEmergencyCare
+    if (selectedId.value === conversationId && response.triage) {
+      triageResult.value = response.triage.result
+      handoffMessage.value = response.triage.handoffMessage ?? ''
+      bookingDepartmentId.value = response.triage.result.requiresEmergencyCare
         ? null
-        : response.result.departmentIds[0] ?? null
+        : response.triage.result.departmentIds[0] ?? null
     }
     await refreshConversations()
   } catch (error) {
-    errorMessage.value = messageFor(error, '消息发送或分诊失败')
+    errorMessage.value = messageFor(error, '消息发送失败')
     ElMessage.error(errorMessage.value)
   } finally {
     sending.value = false
