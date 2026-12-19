@@ -10,8 +10,13 @@ import type {
 
 const jsonHeaders = { 'Content-Type': 'application/json' }
 
-export function listConversations(): Promise<Conversation[]> {
-  return api('/chat/sessions')
+function historyQuery(page?: { before?: string }) {
+  if (!page) return ''
+  return page.before ? '?recent=true&before=' + encodeURIComponent(page.before) : '?recent=true'
+}
+
+export function listConversations(page?: { before?: string }): Promise<Conversation[]> {
+  return api('/chat/sessions' + historyQuery(page))
 }
 
 export function createConversation(title?: string): Promise<Conversation> {
@@ -22,6 +27,20 @@ export function createConversation(title?: string): Promise<Conversation> {
   })
 }
 
+export function renameConversation(id: string, title: string) {
+  return api<Conversation>('/chat/sessions/' + encodeURIComponent(id), {
+    method: 'PATCH', body: JSON.stringify({ title })
+  })
+}
+
+export function removeConversation(id: string) {
+  return api<void>('/chat/sessions/' + encodeURIComponent(id), { method: 'DELETE' })
+}
+
+export function restoreConversation(id: string) {
+  return api<void>('/chat/sessions/' + encodeURIComponent(id) + '/restore', { method: 'POST' })
+}
+
 export function sendMessage(conversationId: string, content: string): Promise<ChatResponse> {
   return api(`/chat/sessions/${encodeURIComponent(conversationId)}/messages`, {
     method: 'POST',
@@ -30,8 +49,8 @@ export function sendMessage(conversationId: string, content: string): Promise<Ch
   })
 }
 
-export function loadConversation(conversationId: string): Promise<ChatSession> {
-  return api(`/chat/sessions/${encodeURIComponent(conversationId)}`)
+export function loadConversation(conversationId: string, page?: { before?: string }): Promise<ChatSession> {
+  return api(`/chat/sessions/${encodeURIComponent(conversationId)}` + historyQuery(page))
 }
 
 export function evaluateTriage(symptoms: string, conversationId?: string): Promise<TriageResponse> {
@@ -45,8 +64,8 @@ export function evaluateTriage(symptoms: string, conversationId?: string): Promi
   })
 }
 
-export function listKnowledgeDocuments(): Promise<KnowledgeDocument[]> {
-  return api('/admin/knowledge')
+export function listKnowledgeDocuments(summaries = false): Promise<KnowledgeDocument[]> {
+  return api(summaries ? '/admin/knowledge/summaries' : '/admin/knowledge')
 }
 
 export function uploadKnowledge(title: string, file: File, departmentId?: number): Promise<KnowledgeDocument> {
@@ -69,6 +88,8 @@ export function listHandoffTickets(): Promise<HandoffTicket[]> {
   return api('/admin/handoff-tickets')
 }
 
-export function resolveHandoffTicket(id: number): Promise<HandoffTicket> {
-  return api(`/admin/handoff-tickets/${id}/resolve`, { method: 'POST' })
+export function resolveHandoffTicket(id: number, resolution?: HandoffTicket['resolution']): Promise<HandoffTicket> {
+  return api(`/admin/handoff-tickets/${id}/resolve`, {
+    method: 'POST', body: resolution ? JSON.stringify({resolution}) : undefined
+  })
 }

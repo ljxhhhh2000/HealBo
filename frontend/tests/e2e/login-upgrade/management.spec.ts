@@ -182,7 +182,7 @@ for (const scenario of [
         await expect(admin.account(user.username)).toBeVisible()
         await expect(workspace.bookingPane).toHaveCount(0)
       } else {
-        await expect(page).toHaveURL(/\/$/)
+        await expect(page).toHaveURL(/\/chat$/)
         await expect(workspace.patient).toBeVisible()
         await expect(admin.heading).toHaveCount(0)
       }

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { ElAlert, ElButton, ElCard, ElMessage, ElOption, ElSelect, ElTable, ElTableColumn, ElTag } from 'element-plus'
+import { ElAlert, ElButton, ElCard, ElDialog, ElMessage, ElOption, ElSelect, ElTable, ElTableColumn, ElTag } from 'element-plus'
 import { listHandoffTickets, resolveHandoffTicket } from '../../api/ai'
 import type { HandoffTicket } from '../../types/ai'
 
@@ -25,13 +25,36 @@ async function loadTickets() {
   }
 }
 
-async function resolve(ticket: HandoffTicket) {
+const reasons: Record<string,string> = {
+  MODEL_FAILURE_AFTER_RETRY:'AI 服务重试后仍不可用',
+  EXPLICIT_STAFF_REQUEST:'患者请求人工协助',
+  LOW_CONFIDENCE_HUMAN_HELP:'分诊信息不足，患者请求协助'
+}
+const outcomes = {
+  ANSWERED: '已解答问题',
+  REFERRED: '已引导线下办理',
+  FOLLOW_UP_ARRANGED: '已安排后续跟进',
+  DUPLICATE: '重复工单，已合并处理'
+}
+const active = ref<HandoffTicket | null>(null)
+const outcome = ref<keyof typeof outcomes>()
+const dialog = ref(false)
+function openResolution(ticket: HandoffTicket) {
+  active.value = ticket
+  outcome.value = undefined
+  dialog.value = true
+}
+async function resolve() {
+  const ticket = active.value
+  if (!ticket || !outcome.value || resolvingId.value !== null) return
   resolvingId.value = ticket.id
   errorMessage.value = ''
   try {
-    const resolved = await resolveHandoffTicket(ticket.id)
+    const resolved = await resolveHandoffTicket(ticket.id, outcome.value)
+    dialog.value = false
     tickets.value = tickets.value.map((item) => item.id === resolved.id ? resolved : item)
-    ElMessage.success('工单已标记为已处理')
+    if (resolved.resolution !== outcome.value) ElMessage.info('工单已由其他工作人员处理，已同步结果')
+    else ElMessage.success('已记录处理结果')
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '工单处理失败'
     ElMessage.error(errorMessage.value)
@@ -59,7 +82,7 @@ onMounted(loadTickets)
         <h1 id="handoff-title">转人工工单</h1>
         <p class="page-description">查看待处理和已处理工单，并记录处理状态。</p>
       </div>
-      <el-button :loading="loading" @click="loadTickets">刷新列表</el-button>
+      <el-button :loading="loading" :disabled="dialog" @click="loadTickets">刷新列表</el-button>
     </header>
 
     <el-alert v-if="errorMessage" class="error-alert" :title="errorMessage" type="error" show-icon :closable="false" />
@@ -77,11 +100,13 @@ onMounted(loadTickets)
       </template>
       <el-table v-loading="loading" :data="visibleTickets" empty-text="暂无工单" stripe row-key="id">
         <el-table-column prop="id" label="工单编号" width="100" />
-        <el-table-column prop="patientId" label="测试患者编号" min-width="140" show-overflow-tooltip />
+        <el-table-column prop="patientId" label="患者编号" min-width="140" show-overflow-tooltip />
         <el-table-column prop="conversationId" label="关联对话" min-width="150" show-overflow-tooltip>
           <template #default="{ row }">{{ row.conversationId || '—' }}</template>
         </el-table-column>
-        <el-table-column prop="reason" label="转人工原因" min-width="170" show-overflow-tooltip />
+        <el-table-column label="转人工原因" min-width="190">
+          <template #default="{row}">{{ reasons[row.reason] || row.reason }}</template>
+        </el-table-column>
         <el-table-column label="状态" width="105">
           <template #default="{ row }">
             <el-tag disable-transitions :type="row.status === 'OPEN' ? 'warning' : 'success'">
@@ -91,6 +116,12 @@ onMounted(loadTickets)
         </el-table-column>
         <el-table-column label="创建时间" min-width="175">
           <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
+        </el-table-column>
+        <el-table-column label="处理结果" min-width="190">
+          <template #default="{ row }">
+            {{ row.resolution ? outcomes[row.resolution as keyof typeof outcomes] : '—' }}
+            <div v-if="row.resolvedBy" class="muted">处理人 {{ row.resolvedBy }}</div>
+          </template>
         </el-table-column>
         <el-table-column label="处理时间" min-width="175">
           <template #default="{ row }">{{ formatTime(row.resolvedAt) }}</template>
@@ -103,13 +134,25 @@ onMounted(loadTickets)
               link
               :loading="resolvingId === row.id"
               :disabled="resolvingId !== null"
-              @click="resolve(row as HandoffTicket)"
+              @click="openResolution(row as HandoffTicket)"
             >标记已处理</el-button>
             <span v-else class="muted">已处理</span>
           </template>
         </el-table-column>
       </el-table>
     </el-card>
+    <el-dialog v-model="dialog" title="记录处理结果" width="420px" :show-close="!resolvingId"
+      :close-on-click-modal="false" :close-on-press-escape="!resolvingId">
+      <p v-if="active">工单 #{{ active.id }} · {{ reasons[active.reason] || active.reason }}</p>
+      <el-select v-model="outcome" placeholder="请选择实际处理结果" aria-label="处理结果" :disabled="!!resolvingId">
+        <el-option v-for="(label, code) in outcomes" :key="code" :label="label" :value="code" />
+      </el-select>
+      <p>提交后将记录处理人和时间，并关闭工单。</p>
+      <template #footer>
+        <el-button :disabled="!!resolvingId" @click="dialog=false">暂不处理</el-button>
+        <el-button type="primary" :loading="!!resolvingId" :disabled="!outcome" @click="resolve">确认已处理</el-button>
+      </template>
+    </el-dialog>
   </section>
 </template>
 

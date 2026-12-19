@@ -31,13 +31,13 @@ public class HandoffTicketService {
     }
 
     @Transactional
-    public HandoffTicket resolve(Long id) {
-        HandoffTicket ticket = repository.findById(id)
+    public HandoffTicket resolve(Long id, String actor, HandoffTicket.Resolution outcome) {
+        HandoffTicket ticket = repository.findLockedById(id)
             .orElseThrow(() -> new NoSuchElementException("Handoff ticket not found"));
         if (ticket.getStatus() == HandoffTicket.Status.RESOLVED) {
             return ticket;
         }
-        ticket.resolve();
+        ticket.resolve(actor, outcome);
         return repository.save(ticket);
     }
 

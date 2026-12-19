@@ -1,7 +1,6 @@
 package com.healbo.booking;
 
 import com.healbo.common.ApiErrorCoded;
-import com.healbo.common.HashUtils;
 import com.healbo.common.JsonUtils;
 import com.healbo.hospital.DepartmentRepository;
 import com.healbo.hospital.DoctorRepository;
@@ -54,7 +53,7 @@ public class AppointmentService {
         this.clock = Objects.requireNonNull(clock, "clock");
     }
 
-    @Transactional
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public AppointmentView create(
             String patientId,
             String previewToken,
@@ -65,8 +64,7 @@ public class AppointmentService {
             return createBooked(patientId, previewToken, idempotencyKey, traceId);
         } catch (RuntimeException exception) {
             audit.failureAfterRollbackWithTrace(traceId, patientId, "APPOINTMENT_CREATE", "APPOINTMENT", "pending",
-                new AuditDetails(null, null, null, null, null, null,
-                    failureCode(exception), null, null, null, null));
+                AuditDetails.failure(exception));
             throw exception;
         }
     }
@@ -77,16 +75,12 @@ public class AppointmentService {
             String idempotencyKey,
             String traceId
     ) {
-        String requestHash = HashUtils.sha256(patientId + ":" + previewToken);
+        var claim = new BookingClaim("CREATE", patientId, previewToken);
+        String requestHash = claim.hash();
         IdempotencyRecord completed = idempotencyRepository
             .findCompletedByUserIdAndIdempotencyKey(patientId, idempotencyKey)
             .orElse(null);
-        if (completed != null) {
-            if (!completed.getRequestHash().equals(requestHash)) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "幂等键内容不一致");
-            }
-            return JsonUtils.read(completed.getResponseJson(), AppointmentView.class);
-        }
+        if (completed != null) return claim.replay(completed);
         if (bookingSafetyService.isEmergencyBlocked(patientId)) {
             throw new EmergencyCareRequiredException();
         }
@@ -97,15 +91,8 @@ public class AppointmentService {
             .orElseThrow(() -> new ResponseStatusException(
                 HttpStatus.SERVICE_UNAVAILABLE, "幂等请求记录暂时不可用"));
 
-        if (!record.getRequestHash().equals(requestHash)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "幂等键内容不一致");
-        }
-        if ("COMPLETED".equals(record.getStatus())) {
-            return JsonUtils.read(record.getResponseJson(), AppointmentView.class);
-        }
-        if (!"PROCESSING".equals(record.getStatus())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "幂等请求状态无效");
-        }
+        var replay = claim.replay(record);
+        if (replay != null) return replay;
 
         PreviewTokenPayload preview;
         try {
@@ -124,14 +111,20 @@ public class AppointmentService {
         if (!schedule.isBookable(LocalDateTime.now(clock))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "号源已满或排班不可预约");
         }
-        validateProviderActive(schedule);
+        var provider = activeProvider(schedule);
 
         String activeKey = patientId + ":" + schedule.getId();
         if (appointmentRepository.findByActiveBookingKey(activeKey).isPresent()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "已存在有效预约");
         }
 
+        // Lock after waiting for the slot. Under InnoDB REPEATABLE READ the
+        // unique patient key (or the insertion gap) stays locked until commit.
+        if (bookingSafetyService.blockedAtCommit(patientId)) {
+            throw new EmergencyCareRequiredException();
+        }
         Appointment appointment = Appointment.confirmed(patientId, schedule, activeKey);
+        appointment.rememberProvider(provider);
         appointmentRepository.saveAndFlush(appointment);
         schedule.incrementBookedCount();
         doctorScheduleRepository.saveAndFlush(schedule);
@@ -141,8 +134,7 @@ public class AppointmentService {
         idempotencyRepository.save(record);
         audit.successWithTrace(traceId, patientId, "APPOINTMENT_CREATE", "APPOINTMENT",
             appointment.getId().toString(),
-            new AuditDetails(null, null, null, null, null, null,
-                "CONFIRMED", null, null, null, schedule.getId()));
+            AuditDetails.schedule("CONFIRMED", schedule.getId()));
         return view;
     }
 
@@ -182,12 +174,12 @@ public class AppointmentService {
         if (!schedule.isBookable(LocalDateTime.now(clock))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "号源已满或排班不可预约");
         }
-        validateProviderActive(schedule);
+        var provider = activeProvider(schedule);
 
         String token = previewTokenService.issue(patientId, schedule.getId());
         PreviewTokenPayload payload = previewTokenService.parse(token);
         return new AppointmentPreview(
-            schedule.getId(), ScheduleView.from(schedule), patientId, token, payload.expiresAt());
+            schedule.getId(), provider, patientId, token, payload.expiresAt());
     }
 
     public List<ScheduleView> queryBookableSchedules(Long departmentId, String date) {
@@ -212,20 +204,15 @@ public class AppointmentService {
             .toList();
     }
 
-    private static String failureCode(RuntimeException exception) {
-        if (exception instanceof ResponseStatusException status
-                && status.getStatusCode().is4xxClientError()) {
-            return "HTTP_" + status.getStatusCode().value();
-        }
-        return exception.getClass().getSimpleName().toUpperCase(java.util.Locale.ROOT);
-    }
 
-    private void validateProviderActive(DoctorSchedule schedule) {
+    private ScheduleView activeProvider(DoctorSchedule schedule) {
         var doctor = doctors.findById(schedule.getDoctorId()).filter(provider -> provider.isActive());
         var department = doctor.flatMap(provider -> departments.findByIdAndActiveTrue(provider.getDepartmentId()));
         if (doctor.isEmpty() || department.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "医生或科室已停用，无法预约");
         }
+        return ScheduleView.from(schedule).withProvider(doctor.get().getName(), doctor.get().getTitle(),
+            department.get().getName());
     }
 
     public static class EmergencyCareRequiredException extends ResponseStatusException

@@ -24,6 +24,9 @@ class EmergencyRuleEngineTest {
         "胸闷得厉害，喘不上气",
         "突然失去意识",
         "昏迷了，叫不醒",
+        "10分钟前开始昏迷至今未醒",
+        "10分钟前开始昏迷，至今未醒",
+        "2小时前出现严重胸痛仍未缓解",
         "突然口角歪斜，说话含糊",
         "一侧肢体突然无力",
         "呼吸困难，快要窒息",
@@ -131,6 +134,8 @@ class EmergencyRuleEngineTest {
         "'I had severe chest pain but it has resolved', false",
         "'I do not have severe chest pain', false",
         "'I have never experienced loss of consciousness', false",
+        "'10分钟前昏迷已经恢复', false",
+        "'10分钟前没有昏迷', false",
         "'胸口剧痛已经好了', false"
     })
     void doesNotFlagExplicitlyNegatedOrResolvedHistoricalSymptoms(String symptoms, boolean emergency) {

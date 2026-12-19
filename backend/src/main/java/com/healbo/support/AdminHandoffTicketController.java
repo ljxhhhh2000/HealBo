@@ -3,7 +3,9 @@ package com.healbo.support;
 import com.healbo.booking.AuditDetails;
 import com.healbo.booking.AuditService;
 import java.util.List;
-import java.util.regex.Pattern;
+import com.healbo.identity.CurrentUser;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -28,18 +30,21 @@ public class AdminHandoffTicketController {
         return tickets.list();
     }
 
+    public record ResolveRequest(HandoffTicket.Resolution resolution) {}
+
     @PostMapping("/{id}/resolve")
-    public HandoffTicket resolve(@PathVariable Long id) {
+    public HandoffTicket resolve(@PathVariable Long id, Authentication authentication,
+                                 @RequestBody(required = false) ResolveRequest request) {
+        String actor = authentication != null && authentication.getPrincipal() instanceof CurrentUser user
+            ? user.id() : null;
         try {
-            HandoffTicket ticket = tickets.resolve(id);
+            HandoffTicket ticket = tickets.resolve(id, actor, request == null ? null : request.resolution());
             audit.currentSuccess("HANDOFF_RESOLVE", "HANDOFF_TICKET", String.valueOf(id),
-                new AuditDetails(null, null, null, null, null, null, "RESOLVED",
-                    null, null, null, null));
+                AuditDetails.reason("RESOLVED"));
             return ticket;
         } catch (RuntimeException exception) {
             audit.currentFailure("HANDOFF_RESOLVE", "HANDOFF_TICKET", String.valueOf(id),
-                new AuditDetails(null, null, null, null, null, null, "FAILURE",
-                    null, null, null, null));
+                AuditDetails.reason("FAILURE"));
             throw exception;
         }
     }

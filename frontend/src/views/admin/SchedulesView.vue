@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import {
   ElAlert,
   ElButton,
@@ -142,8 +142,17 @@ async function loadDoctors() {
   }
 }
 
+let queryVersion = 0
+watch([() => form.doctorId, () => form.workDate], () => {
+  queryVersion++
+  schedules.value = []
+  loading.value = false
+  errorMessage.value = ''
+}, { flush:'sync' })
+
 async function loadSchedules() {
   if (!validateContext()) return
+  const version = ++queryVersion
   loading.value = true
   errorMessage.value = ''
   try {
@@ -151,11 +160,13 @@ async function loadSchedules() {
       doctorId: String(form.doctorId),
       date: form.workDate
     })
-    schedules.value = await api<Schedule[]>(`/admin/schedules?${query.toString()}`)
+    const result = await api<Schedule[]>(`/admin/schedules?${query.toString()}`)
+    if (version === queryVersion) schedules.value = result
   } catch (error) {
+    if (version !== queryVersion) return
     errorMessage.value = error instanceof Error ? error.message : '排班列表加载失败，请稍后重试'
   } finally {
-    loading.value = false
+    if (version === queryVersion) loading.value = false
   }
 }
 
@@ -192,6 +203,9 @@ async function createSchedule() {
 }
 
 async function closeSchedule(schedule: Schedule) {
+  if (closingScheduleId.value !== null || loading.value || schedule.doctorId !== form.doctorId || schedule.workDate !== form.workDate) return
+  if (!window.confirm('确认停诊？' + doctorName(schedule.doctorId) + ' · ' + schedule.workDate + ' ' + schedule.startTime + '–' + schedule.endTime
+    + '，已有 ' + schedule.bookedCount + ' 人预约。停诊后请联系已预约患者。')) return
   closingScheduleId.value = schedule.id
   errorMessage.value = ''
   try {

@@ -16,7 +16,7 @@ test('restore invokes only the dedicated read-only verifier, never acceptance sm
   assert.doesNotMatch(restore, /bash "\$PROJECT_ROOT\/infra\/smoke-test\.sh"/);
 });
 
-test('read-only verifier performs only health, reads, and login session creation', async () => {
+for (const login of [false,true]) test('restore checks with login=' + login, async () => {
   const requests = [];
   const server = createServer(async (request, response) => {
     const url = new URL(request.url, 'http://localhost');
@@ -55,6 +55,7 @@ test('read-only verifier performs only health, reads, and login session creation
         cwd: repository,
         env: {
           ...process.env,
+          HEALBO_VERIFY_LOGIN: login ? '1' : '0',
           HEALBO_BOOTSTRAP_ADMIN_EMAIL: 'admin01@example.invalid',
           HEALBO_BOOTSTRAP_ADMIN_PASSWORD: 'Example!1',
           HEALBO_DEMO_PATIENT_USERNAME: 'patient01@example.invalid',
@@ -75,6 +76,11 @@ test('read-only verifier performs only health, reads, and login session creation
       child.on('close', (status) => resolve({ status, stdout, stderr }));
     });
     assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+    if (!login) {
+      assert.ok(requests.length >= 3)
+      assert.ok(requests.every(item => item.method === 'GET'))
+      return
+    }
     const mutations = requests.filter((item) => item.method !== 'GET' && item.path !== '/api/auth/login');
     assert.deepEqual(mutations, []);
     assert.equal(requests.filter((item) => item.path === '/api/auth/login').length, 2);
@@ -160,11 +166,12 @@ fi
     await chmod(dockerShim, 0o755);
 
     const result = await new Promise((resolve, reject) => {
-      const child = spawn('bash', ['infra/smoke-test.sh'], {
+      const child = spawn('bash', ['-c', 'export PATH="$1:$PATH"; exec bash infra/smoke-test.sh', 'bash', temporary.replaceAll('\\', '/')], {
         cwd: repository,
         env: {
           ...process.env,
           PATH: `${temporary}${delimiter}${process.env.PATH}`,
+          HEALBO_API_URL: `http://127.0.0.1:${port}`,
           HEALBO_BOOTSTRAP_ADMIN_EMAIL: 'admin01@example.invalid',
           HEALBO_BOOTSTRAP_ADMIN_PASSWORD: 'Example!1',
           HEALBO_DEMO_PATIENT_USERNAME: 'patient01@example.invalid',

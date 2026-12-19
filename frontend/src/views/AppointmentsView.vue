@@ -31,6 +31,7 @@ const dialogVisible = ref(false)
 const selectedAppointment = ref<Appointment | null>(null)
 const cancellationKey = ref('')
 const now = ref(Date.now())
+let listVersion = 0
 let clockTimer: number | undefined
 
 const doctorNames = computed(() => new Map(doctors.value.map((doctor) => [doctor.id, doctor])))
@@ -51,23 +52,27 @@ function canCancel(appointment: Appointment) {
 }
 
 function doctorName(appointment: Appointment) {
-  return doctorNames.value.get(appointment.schedule.doctorId)?.name ?? `医生 #${appointment.schedule.doctorId}`
+  return appointment.schedule.doctorName ?? doctorNames.value.get(appointment.schedule.doctorId)?.name ?? `医生 #${appointment.schedule.doctorId}`
 }
 
 function departmentName(appointment: Appointment) {
+  if (appointment.schedule.departmentName) return appointment.schedule.departmentName
   const doctor = doctorNames.value.get(appointment.schedule.doctorId)
   return doctor ? departmentNames.value.get(doctor.departmentId) ?? `科室 #${doctor.departmentId}` : '科室信息暂时不可用'
 }
 
 async function loadAppointments() {
+  const version = ++listVersion
   loading.value = true
   listError.value = ''
   try {
-    appointments.value = await listAppointments()
+    const result = await listAppointments()
+    if (version === listVersion) appointments.value = result
   } catch (error) {
+    if (version !== listVersion) return
     listError.value = error instanceof Error ? error.message : '预约列表加载失败，请稍后重试'
   } finally {
-    loading.value = false
+    if (version === listVersion) loading.value = false
   }
 }
 
@@ -104,10 +109,13 @@ async function confirmCancellation() {
   submitting.value = true
   cancellationError.value = ''
   try {
-    await cancelAppointment(appointment.id, cancellationKey.value)
+    const cancelled = await cancelAppointment(appointment.id, cancellationKey.value)
+    listVersion++
+    appointments.value = appointments.value.map(item => item.id === appointment.id ? cancelled : item)
     closeCancellation()
     ElMessage.success('预约已取消')
     await loadAppointments()
+    if (listError.value) listError.value = '预约已取消，列表暂未同步，请稍后刷新'
   } catch (error) {
     cancellationError.value = error instanceof Error ? error.message : '预约取消失败，请稍后重试'
   } finally {
@@ -136,30 +144,39 @@ onUnmounted(() => {
         <h1 id="appointments-title">我的预约</h1>
         <p class="page-description">查看即将就诊、历史预约和已取消记录。预约开始后不可取消。</p>
       </div>
-      <el-button :loading="loading" @click="loadAppointments">刷新预约</el-button>
+      <div><el-button :loading="loading" @click="loadAppointments">刷新预约</el-button>
+        <el-button type="primary" @click="$router.push('/booking')">预约挂号</el-button></div>
     </header>
 
     <el-alert v-if="listError" class="error-alert" :title="listError" type="error" show-icon :closable="false" />
     <el-alert v-if="metadataError" class="error-alert" :title="metadataError" type="warning" show-icon :closable="false" />
     <el-alert v-if="cancellationError" class="error-alert" :title="cancellationError" type="error" show-icon :closable="false" />
 
+    <div v-if="!appointments.length" class="empty-appointments" role="status">
+      <p v-if="loading">正在加载预约…</p>
+      <el-empty v-else-if="!listError" description="还没有预约。选择科室和日期，就能查看可预约的医生。" :image-size="100">
+        <el-button type="primary" plain @click="$router.push('/booking')">查看号源</el-button>
+      </el-empty>
+    </div>
     <section v-for="group in [
       { key: 'upcoming', title: '即将就诊', items: upcoming },
       { key: 'historical', title: '历史预约', items: historical },
       { key: 'cancelled', title: '已取消预约', items: cancelled }
-    ]" :key="group.key" class="appointment-section" :aria-labelledby="`${group.key}-title`">
+    ].filter(group => group.items.length)" :key="group.key" class="appointment-section" :aria-labelledby="`${group.key}-title`">
       <div class="section-heading">
         <h2 :id="`${group.key}-title`">{{ group.title }}</h2>
         <span>{{ group.items.length }} 条</span>
       </div>
-      <el-empty v-if="group.items.length === 0" description="暂无记录" :image-size="64" />
-      <div v-else class="appointment-grid">
+      <div class="appointment-grid">
         <el-card v-for="appointment in group.items" :key="appointment.id" shadow="never" class="appointment-card">
           <div class="card-topline">
             <strong>{{ doctorName(appointment) }}</strong>
             <AppointmentStatusBadge :status="appointment.status" />
           </div>
           <p class="department">{{ departmentName(appointment) }}</p>
+          <p v-if="appointment.schedule.status === 'CLOSED' && group.key === 'upcoming'" class="closed" role="alert">
+            该时段已停诊。预约记录已保留，请联系院方确认安排。
+          </p>
           <dl class="appointment-details">
             <div><dt>就诊日期</dt><dd>{{ appointment.schedule.workDate }}</dd></div>
             <div><dt>就诊时段</dt><dd>{{ appointment.schedule.startTime }} - {{ appointment.schedule.endTime }}</dd></div>
@@ -173,7 +190,7 @@ onUnmounted(() => {
       </div>
     </section>
 
-    <el-dialog v-model="dialogVisible" title="确认取消预约" width="480px" destroy-on-close>
+    <el-dialog :close-on-click-modal="!submitting" :close-on-press-escape="!submitting" :show-close="!submitting" v-model="dialogVisible" title="确认取消预约" width="480px" destroy-on-close>
       <template v-if="selectedAppointment">
         <p>确认取消以下预约吗？取消后号源将释放，此操作不可撤销。</p>
         <dl class="confirmation-details">
@@ -192,7 +209,9 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.appointments-page { display: flex; flex-direction: column; gap: 18px; }
+.empty-appointments { text-align:center; padding: 36px 16px; background:#fff; border:1px solid var(--line); border-radius:16px }
+.closed { color:#974411; background:#fff3e2; padding:12px; line-height:1.65; border-radius:10px }
+.appointments-page { max-width:1180px; margin:auto; padding:clamp(16px,3vw,40px); display: flex; flex-direction: column; gap: 26px; }
 .page-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .eyebrow { margin: 0 0 6px; color: #1f6feb; font-size: 12px; font-weight: 600; letter-spacing: .08em; }
 h1 { margin: 0; color: #172033; font-size: 24px; }

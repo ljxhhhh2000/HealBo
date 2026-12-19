@@ -42,6 +42,11 @@ public class Doctor {
     public String getSpecialty() { return specialty; }
     public boolean isActive() { return active; }
 
+    public void activate() {
+        active = true;
+        updatedAt = Instant.now();
+    }
+
     public void deactivate() {
         this.active = false;
         this.updatedAt = Instant.now();

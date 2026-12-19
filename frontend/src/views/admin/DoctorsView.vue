@@ -107,13 +107,15 @@ async function createDoctor() {
 }
 
 async function deactivateDoctor(doctor: Doctor) {
+  const action = doctor.active ? '停用' : '启用'
+  if (!window.confirm('确认' + action + '医生“' + doctor.name + '”？已有预约记录将保留。')) return
   deactivatingId.value = doctor.id
   errorMessage.value = ''
   try {
-    const updated = await api<Doctor>(`/admin/doctors/${doctor.id}/deactivate`, { method: 'POST' })
+    const updated = await api<Doctor>(`/admin/doctors/${doctor.id}/${doctor.active ? 'deactivate' : 'activate'}`, { method: 'POST' })
     const index = doctors.value.findIndex((item) => item.id === updated.id)
     if (index >= 0) doctors.value[index] = updated
-    ElMessage.success('医生已停用，已有确认预约仍保留')
+    ElMessage.success('医生已' + action + '，已有确认预约仍保留')
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '医生停用失败，请稍后重试'
   } finally {
@@ -218,12 +220,12 @@ onMounted(loadData)
         <el-table-column label="操作" width="110">
           <template #default="{ row }">
             <el-button
-              v-if="row.active"
+              :disabled="deactivatingId !== null"
               size="small"
               :loading="deactivatingId === row.id"
               @click="deactivateDoctor(row as Doctor)"
             >
-              停用
+              {{ row.active ? '停用' : '启用' }}
             </el-button>
           </template>
         </el-table-column>

@@ -59,11 +59,14 @@ import org.springframework.web.server.ResponseStatusException;
 })
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-@Import(ApiErrorContractTest.ContractTestConfiguration.class)
+@Import({ApiErrorContractTest.ContractTestConfiguration.class, com.healbo.identity.LoginTestConfiguration.class})
 class ApiErrorContractTest {
     private static final String TRACE_HEADER = "X-Trace-Id";
     private static final String TRACE_VALUE = "review-trace-404";
     private static final String MESSAGE_HEADER = "message";
+
+    @MockitoBean
+    private com.healbo.bootstrap.AccountBootstrap accountBootstrap;
 
     @Autowired
     private MockMvc mockMvc;

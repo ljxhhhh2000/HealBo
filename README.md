@@ -47,13 +47,15 @@ Foundation, AI, and booking full-stack smoke test -> PASS
 
 首次启动前，部署者设置环境变量 `HEALBO_BOOTSTRAP_ADMIN_EMAIL` 和 `HEALBO_BOOTSTRAP_ADMIN_PASSWORD`。新密码为 8–13 个字符，须包含英文字母、数字和英文 `!` 或 `.`。系统仅在没有管理员时初始化首个账号。已有管理员可在「测试账号」中开通后续账号。
 
-恢复验证脚本还需要通过 `HEALBO_DEMO_PATIENT_USERNAME` 和 `HEALBO_DEMO_PATIENT_PASSWORD` 指定备份中已有的测试患者。
+可选登录验证还需要通过 `HEALBO_DEMO_PATIENT_USERNAME` 和 `HEALBO_DEMO_PATIENT_PASSWORD` 指定备份中已有的测试患者。
 
 患者在登录页选择「患者注册」，使用邮箱或 +86 手机号注册。邮箱区分大小写。升级已有模拟数据时，普通旧用户名迁移至 `原用户名@legacy.invalid`，遇到无效地址或重名时使用用户 ID 作为邮箱前缀。原密码、账号状态及业务记录保留。
 
 ## 5. 默认功能
 
-- 患者登录与“我的预约”
+- 登录后进入智能咨询，也可以从「预约挂号」直接查号，无需先发起 AI 咨询
+- 新对话在首次发送时创建。对话可搜索、重命名、移除，在当前页面可撤销最近一次移除
+- 「我的预约」显示预约确认时的医生和科室，停诊时单独提醒
 - 带来源的医疗健康与就医流程问答
 - AI 科室与紧急程度建议
 - 急救规则与紧急预约阻断
@@ -61,6 +63,12 @@ Foundation, AI, and booking full-stack smoke test -> PASS
 - 预约预览、明确确认、取消预约
 - 管理端账号、科室、医生、排班、知识和工单管理
 - 审计日志与操作追踪
+
+### 数据与升级说明
+
+- 对话移除只隐藏本人对话，保留服务器记录，不会取消已确认预约或解除紧急阻断。未发送草稿仅在当前咨询页面内存中保留。会话和消息默认每页 50 条。
+- 应用启动时由 Flyway 执行 V7–V9。V7 使用迁移时的医生、科室信息回填旧预约。V8 让通用资料与各科室的同名文件分别编号，保留已有版本号。V9 增加工单处理人和结构化处理结果，已有记录允许为空。升级已有环境前请先备份。
+- 患者页面可用 `frontend` 目录下的 `npx playwright test --config playwright.patient.config.ts` 核验。测试使用合成接口和本地 Edge，默认占用 127.0.0.1:5319。
 
 默认模型为本地 OpenAI 兼容 mock，只用于验证完整流程，不代表真实模型质量。
 
@@ -173,7 +181,7 @@ bash scripts/backup-local.sh
 bash scripts/restore-local.sh
 ```
 
-脚本要求输入 `RESTORE` 才会继续，并会校验备份文件校验和。恢复后只执行只读验证，不会自动运行完整的验收 smoke。
+脚本要求输入 `RESTORE` 才会继续，并会校验备份文件校验和。恢复后默认只检查 API、代理和网页是否可访问。需要测试账号的登录与业务读取验证时设置 `HEALBO_VERIFY_LOGIN=1`，这会改变登录失败计数。不会自动运行完整的验收 smoke。
 
 ## 9. 运行测试
 

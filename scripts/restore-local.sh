@@ -146,12 +146,25 @@ printf 'Starting MySQL and MongoDB...\n'
 "${COMPOSE[@]}" up -d --wait --wait-timeout 180 healbo-mysql healbo-mongo
 
 printf 'Recreating MySQL healbo database and grants...\n'
-"${COMPOSE[@]}" exec -T -e MYSQL_ROOT_PWD="${MYSQL_ROOT_PASSWORD:-root_local_only}" healbo-mysql \
-  mysql -uroot --execute="DROP DATABASE IF EXISTS healbo; CREATE DATABASE healbo CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"
+# Use the database container's configured password, not a host-side CLI argument.
+mysql_root() {
+  "${COMPOSE[@]}" exec -T healbo-mysql sh -ec '
+    export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"
+    exec mysql -uroot "$@"
+  ' sh "$@"
+}
+mysql_root --execute="SELECT 1" >/dev/null
+mysql_app() {
+  "${COMPOSE[@]}" exec -T healbo-mysql sh -ec '
+    export MYSQL_PWD="$MYSQL_PASSWORD"
+    exec mysql -uhealbo "$@"
+  ' sh "$@"
+}
+mysql_app --execute="SELECT 1" >/dev/null
+mysql_root --execute="DROP DATABASE IF EXISTS healbo; CREATE DATABASE healbo CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"
 
 printf 'Restoring MySQL...\n'
-"${COMPOSE[@]}" exec -T -e MYSQL_PWD="${MYSQL_PASSWORD:-healbo_local_only}" healbo-mysql \
-  mysql -uhealbo healbo < "$BACKUP_DIR/mysql.sql"
+mysql_app healbo < "$BACKUP_DIR/mysql.sql"
 
 printf 'Dropping MongoDB healbo database...\n'
 "${COMPOSE[@]}" exec -T healbo-mongo \
@@ -185,7 +198,7 @@ printf 'Starting the full Compose stack...\n'
 "${COMPOSE[@]}" up -d --build --wait --wait-timeout 300
 restore_started=false
 
-printf 'Running read-only post-restore verification...\n'
+printf 'Running post-restore verification...\n'
 bash "$PROJECT_ROOT/infra/verify-restored-local.sh"
 
 printf 'Restore complete.\n'

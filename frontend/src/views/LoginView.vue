@@ -59,8 +59,8 @@ async function handleSubmit() {
 <template>
   <main class="login-page">
     <section class="login-panel" aria-labelledby="login-title">
-      <div class="brand-mark">H</div>
-      <p class="eyebrow">HEALBO DESKTOP</p>
+      <div class="brand-mark"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg></div>
+      <p class="eyebrow">智医宝 · HEALBO</p>
       <h1 id="login-title">{{ registering ? '患者注册' : '登录 Healbo' }}</h1>
       <p class="login-intro">{{ registering ? passwordHint : '使用邮箱或手机号登录。' }}</p>
 
@@ -114,29 +114,30 @@ async function handleSubmit() {
 <style scoped>
 .login-page {
   display: grid;
-  min-width: 960px;
+  padding:24px 14px;
   min-height: 100vh;
   place-items: center;
-  background: #f4f7fb;
+  background:radial-gradient(ellipse at 20% 5%,#def5ef,transparent 60%),#f4f7fb;
 }
 
 .login-panel {
-  width: 420px;
-  padding: 40px;
+  width:min(100%,448px);
+  padding:clamp(22px,4vw,42px);
   border: 1px solid #e4e9f2;
   border-radius: 12px;
   background: #fff;
   box-shadow: 0 16px 48px rgb(31 45 61 / 8%);
 }
 
-.actions { display: flex; justify-content: space-between; margin-top: 16px; }
+.login-form :deep(.el-input__wrapper) { min-height:42px }
+.actions { display: flex; flex-wrap:wrap; gap:5px; justify-content: space-between; margin-top: 16px; }
 .brand-mark {
   display: grid;
   width: 44px;
   height: 44px;
   place-items: center;
   border-radius: 10px;
-  background: #1f6feb;
+  background: #087e78;
   color: #fff;
   font-size: 24px;
   font-weight: 700;
@@ -144,7 +145,7 @@ async function handleSubmit() {
 
 .eyebrow {
   margin: 24px 0 8px;
-  color: #1f6feb;
+  color: #087e78;
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.12em;

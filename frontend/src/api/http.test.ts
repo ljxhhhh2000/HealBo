@@ -24,7 +24,7 @@ describe('api error handling', () => {
     expect(headers.has('Content-Type')).toBe(false)
   })
 
-  it('surfaces the backend ApiError message', async () => {
+  it('translates a backend ApiError while retaining its code and trace', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(
         JSON.stringify({
@@ -40,7 +40,10 @@ describe('api error handling', () => {
       )
     )
 
-    await expect(api('/admin/departments')).rejects.toThrow('Department name already exists')
+    await expect(api('/admin/departments')).rejects.toMatchObject({
+      message: '科室名称已存在（追踪号 duplicate-department-trace）',
+      status: 409, code: 'DUPLICATE_RESOURCE', traceId: 'duplicate-department-trace'
+    })
   })
 
   it('uses the server-issued CSRF token instead of the raw cookie for unsafe requests', async () => {

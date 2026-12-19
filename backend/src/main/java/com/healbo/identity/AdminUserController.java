@@ -139,8 +139,7 @@ public class AdminUserController {
             else user.disable();
             AdminUserView view = AdminUserView.from(users.save(user));
             audit.currentSuccess(action, "ACCOUNT", id,
-                new AuditDetails(null, null, null, null, null, null, enabled ? "ENABLED" : "DISABLED",
-                    null, null, null, null));
+                AuditDetails.reason(enabled ? "ENABLED" : "DISABLED"));
             return view;
         } catch (RuntimeException exception) {
             audit.currentFailure(action, "ACCOUNT", id,

@@ -40,7 +40,12 @@ async function save(operation: 'password' | 'bind' | 'unbind') {
       method: 'POST', body: JSON.stringify(body)
     })
     currentPassword.value = newPassword.value = contactPassword.value = value.value = ''
-    if (!changePassword) await loadContacts()
+    if (!changePassword) {
+      try { await loadContacts() } catch {
+        message.value = '已保存，但未能刷新联系方式，请重新加载页面核对'
+        return
+      }
+    }
     message.value = '已保存'
   } catch (error) {
     message.value = error instanceof Error ? error.message : '保存失败'

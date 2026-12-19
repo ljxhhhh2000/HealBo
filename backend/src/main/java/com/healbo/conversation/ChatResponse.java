@@ -9,5 +9,6 @@ public record ChatResponse(
     String answer,
     List<AnswerSource> sources,
     String traceId,
-    TriageResponse triage
+    TriageResponse triage,
+    List<MessageDocument> exchange
 ) {}

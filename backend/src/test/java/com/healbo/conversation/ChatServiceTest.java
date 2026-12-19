@@ -109,6 +109,19 @@ class ChatServiceTest {
     }
 
     @Test
+    void removedConversationCannotBeReadOrUsedAndOtherPatientsCannotRestoreIt() {
+        var removed = new ConversationDocument("patient-current", "Private");
+        ReflectionTestUtils.setField(removed, "removed", true);
+        when(conversations.findById("removed")).thenReturn(java.util.Optional.of(removed));
+        org.junit.jupiter.api.Assertions.assertThrows(java.util.NoSuchElementException.class,
+            () -> service.sendMessage("removed", "patient-current", "你好"));
+        org.junit.jupiter.api.Assertions.assertThrows(java.util.NoSuchElementException.class,
+            () -> service.setRemoved("removed", "another", false));
+        service.setRemoved("removed", "patient-current", false);
+        verify(conversations).restoreOwned("removed", "patient-current");
+    }
+
+    @Test
     void createsConversationOnlyForAuthenticatedPatient() {
         ConversationDocument created = service.createConversation("patient-current", "  My chat  ");
 

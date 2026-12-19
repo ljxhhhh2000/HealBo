@@ -199,12 +199,14 @@ class BookingFailureIT {
         String trace = traceId();
         seedTriage(patient, false);
         forceConversationOutage();
+        org.mockito.Mockito.when(accounts.sessionValid(any())).thenReturn(true);
 
         MvcResult result = mvc.perform(post("/api/me/appointments")
                 .header("Idempotency-Key", key)
                 .header("X-Trace-Id", trace)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(new CreateAppointmentRequest(token)))
+                .sessionAttr(com.healbo.identity.SessionActivityFilter.LAST_ACTION, System.currentTimeMillis())
                 .with(user(currentPatient(patient)))
                 .with(csrf()))
             .andExpect(status().isOk())
@@ -246,7 +248,7 @@ class BookingFailureIT {
         assertThat(scheduleState(schedule.getId())).isEqualTo(new ScheduleState(0, "OPEN"));
         assertThat(count("SELECT COUNT(*) FROM idempotency_record WHERE user_id = ? AND idempotency_key = ?",
             patient, key)).isZero();
-        assertThat(count("SELECT COUNT(*) FROM audit_log WHERE actor_id = ?", patient)).isZero();
+        assertThat(count("SELECT COUNT(*) FROM audit_log WHERE actor_id = ? AND result = 'FAILURE'", patient)).isEqualTo(1);
     }
 
     @Test
@@ -271,6 +273,7 @@ class BookingFailureIT {
         assertThat(replay.createdAt()).isEqualTo(booked.createdAt());
         assertThat(replay.status()).isEqualTo(AppointmentStatus.CONFIRMED);
         assertNoBookingWrites(statistics);
+        assertThat(statistics.getEntityStatistics(AuditLog.class.getName()).getInsertCount()).isZero();
         assertThat(appointmentRepository.findById(booked.id()).orElseThrow().getStatus())
             .isEqualTo(AppointmentStatus.CONFIRMED);
         assertThat(scheduleState(schedule.getId())).isEqualTo(new ScheduleState(1, "FULL"));
@@ -322,7 +325,6 @@ class BookingFailureIT {
         var idempotencyStatistics = statistics.getEntityStatistics(IdempotencyRecord.class.getName());
         assertThat(idempotencyStatistics.getInsertCount()).isZero();
         assertThat(idempotencyStatistics.getUpdateCount()).isZero();
-        assertThat(statistics.getEntityStatistics(AuditLog.class.getName()).getInsertCount()).isZero();
         verify(idempotencies, never()).insertIfAbsent(any(), any(), any());
         verify(idempotencies, never()).save(any());
     }
@@ -383,6 +385,9 @@ class BookingFailureIT {
             .satisfies(exception -> assertThat(((AppointmentService.EmergencyCareRequiredException) exception)
                 .getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
     }
+
+    @MockitoBean
+    private com.healbo.identity.CustomUserDetailsService accounts;
 
     private static CurrentUser currentPatient(String patientId) {
         return new CurrentUser(patientId, "synthetic-patient", "unused", Set.of("PATIENT"));

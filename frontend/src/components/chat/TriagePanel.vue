@@ -14,13 +14,10 @@ const props = withDefaults(defineProps<{
 const emergency = computed(
   () => props.result?.requiresEmergencyCare === true || props.result?.urgency === 'EMERGENCY'
 )
-const confidence = computed(() =>
-  props.result ? `${Math.round(props.result.confidence * 100)}%` : ''
-)
 const urgencyText = computed(() => {
   if (emergency.value) return '紧急'
   if (props.result?.urgency === 'URGENT') return '尽快就医'
-  return '常规咨询'
+  return props.result?.departmentIds.length ? '常规咨询' : '待补充信息'
 })
 const urgencyType = computed(() => {
   if (emergency.value) return 'danger' as const
@@ -87,7 +84,7 @@ const departmentNames = computed(() =>
         </ul>
       </div>
 
-      <p class="confidence">结果可信度：{{ confidence }}</p>
+      <p v-if="!emergency && !departmentNames.length" class="confidence">信息不足，请补充说明或联系线下医生。</p>
       <el-alert
         v-if="handoffMessage"
         class="handoff-message"

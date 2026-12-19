@@ -51,14 +51,18 @@ public class AdminScheduleController {
     }
 
     @PostMapping
+    @Transactional
     public ResponseEntity<?> createSchedule(
             @Valid @RequestBody CreateScheduleRequest request,
             HttpServletRequest servletRequest
     ) {
-        Doctor doctor = doctors.findById(request.doctorId())
+        Doctor doctor = doctors.lockForScheduling(request.doctorId())
             .orElseThrow(() -> new NoSuchElementException("Doctor not found"));
         if (!doctor.isActive()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Doctor is not active");
+        }
+        if (doctors.findInactiveProvider(doctor.getId()).isPresent()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "医生或所属科室已停用");
         }
         if (request.workDate().isBefore(LocalDate.now(clinicClock))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Date must be today or later");
@@ -75,6 +79,15 @@ public class AdminScheduleController {
             return duplicateResponse(servletRequest);
         }
 
+        if (!request.workDate().atTime(request.startTime()).isAfter(java.time.LocalDateTime.now(clinicClock))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "排班开始时间已过，请重新选择");
+        }
+        boolean overlaps = schedules.findByDoctorIdAndWorkDateOrderByStartTimeAsc(doctor.getId(), request.workDate())
+            .stream().anyMatch(slot -> slot.getStatus() != ScheduleStatus.CLOSED
+                && request.startTime().isBefore(slot.getEndTime()) && slot.getStartTime().isBefore(request.endTime()));
+        if (overlaps) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "该医生已有重叠时段，请调整排班时间");
+        }
         DoctorSchedule schedule = DoctorSchedule.open(
             doctor.getId(), request.workDate(), request.startTime(), request.endTime(),
             request.capacity());

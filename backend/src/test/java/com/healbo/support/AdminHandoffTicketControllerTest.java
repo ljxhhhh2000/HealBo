@@ -35,8 +35,8 @@ class AdminHandoffTicketControllerTest {
         HandoffTicket ticket = new HandoffTicket("synthetic-patient", "c1", "MODEL_FAILURE_AFTER_RETRY");
         ReflectionTestUtils.setField(ticket, "id", 7L);
         when(tickets.list()).thenReturn(List.of(ticket));
-        when(tickets.resolve(7L)).thenAnswer(invocation -> {
-            ticket.resolve();
+        when(tickets.resolve(7L, null, null)).thenAnswer(invocation -> {
+            ticket.resolve(null, null);
             return ticket;
         });
     }
@@ -53,7 +53,7 @@ class AdminHandoffTicketControllerTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value("RESOLVED"))
             .andExpect(jsonPath("$.resolvedAt").isNotEmpty());
-        verify(tickets).resolve(7L);
+        verify(tickets).resolve(7L, null, null);
         verify(audit).currentSuccess(org.mockito.ArgumentMatchers.eq("HANDOFF_RESOLVE"),
             org.mockito.ArgumentMatchers.eq("HANDOFF_TICKET"), org.mockito.ArgumentMatchers.eq("7"),
             any(AuditDetails.class));
@@ -61,7 +61,7 @@ class AdminHandoffTicketControllerTest {
 
     @Test
     void returnsNotFoundContractForMissingTicket() throws Exception {
-        when(tickets.resolve(99L)).thenThrow(new NoSuchElementException("Handoff ticket not found"));
+        when(tickets.resolve(99L, null, null)).thenThrow(new NoSuchElementException("Handoff ticket not found"));
 
         mvc.perform(post("/api/admin/handoff-tickets/99/resolve")
                 .contentType(MediaType.APPLICATION_JSON))

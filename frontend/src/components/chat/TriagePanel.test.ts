@@ -52,7 +52,7 @@ describe('TriagePanel', () => {
     expect(wrapper.text()).toContain('内科')
     expect(wrapper.text()).toContain('症状适合内科咨询')
     expect(wrapper.text()).toContain('症状持续时间')
-    expect(wrapper.text()).toContain('82%')
+    expect(wrapper.text()).not.toContain('结果可信度')
   })
 
   it('keeps unknown department IDs visible without inventing a name', () => {

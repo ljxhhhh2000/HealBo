@@ -63,8 +63,13 @@ test('backup and restore scripts use configured database credentials', async () 
   const backup = await readFile(join(repository, 'scripts/backup-local.sh'), 'utf8');
   const restore = await readFile(join(repository, 'scripts/restore-local.sh'), 'utf8');
   assert.match(backup, /MYSQL_PWD="\$\{MYSQL_PASSWORD:-healbo_local_only\}"/);
-  assert.match(restore, /MYSQL_ROOT_PWD="\$\{MYSQL_ROOT_PASSWORD:-root_local_only\}"/);
-  assert.match(restore, /MYSQL_PWD="\$\{MYSQL_PASSWORD:-healbo_local_only\}"/);
+  assert.doesNotMatch(restore, /MYSQL_ROOT_PWD=/);
+  assert.match(restore, /export MYSQL_PWD="\$MYSQL_ROOT_PASSWORD"/);
+  assert.ok(restore.indexOf('mysql_root --execute="SELECT 1"') < restore.indexOf('DROP DATABASE'));
+  assert.match(restore, /export MYSQL_PWD="\$MYSQL_PASSWORD"/);
+  assert.match(restore, /mysql_app healbo < "\$BACKUP_DIR\/mysql.sql"/);
+  assert.ok(restore.indexOf('mysql_app --execute="SELECT 1"') > 0);
+  assert.ok(restore.indexOf('mysql_app --execute="SELECT 1"') < restore.indexOf('DROP DATABASE'));
   assert.doesNotMatch(backup, /mysqldump[^\n]*-phealbo_local_only/);
   assert.doesNotMatch(restore, /mysql[^\n]*-p(?:root_local_only|healbo_local_only)/);
 });

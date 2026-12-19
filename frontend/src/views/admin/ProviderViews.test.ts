@@ -52,6 +52,7 @@ function mountView(component: typeof DepartmentsView | typeof DoctorsView) {
 
 describe('provider admin lifecycle views', () => {
   beforeEach(() => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
     vi.mocked(api).mockReset()
     vi.mocked(api).mockImplementation(async (path) => {
       if (path === '/admin/departments') return [department]

@@ -76,6 +76,8 @@ public class KnowledgeIndexService {
                 if (document.getStatus() != KnowledgeStatus.DRAFT) {
                     throw notFound("Knowledge document not found");
                 }
+                sourceDocuments = sourceDocuments.stream()
+                    .filter(item -> java.util.Objects.equals(item.getDepartmentId(), document.getDepartmentId())).toList();
                 int highestApprovedVersion = sourceDocuments.stream()
                     .filter(item -> item.getStatus() == KnowledgeStatus.APPROVED)
                     .mapToInt(KnowledgeDocument::getVersion)

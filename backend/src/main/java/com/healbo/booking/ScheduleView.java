@@ -12,8 +12,19 @@ public record ScheduleView(
         @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "HH:mm") LocalTime endTime,
         int capacity,
         int bookedCount,
-        ScheduleStatus status
+        ScheduleStatus status,
+        String doctorName, String doctorTitle, String departmentName
 ) {
+    public ScheduleView(Long id, Long doctorId, LocalDate date, LocalTime start, LocalTime end,
+            int capacity, int booked, ScheduleStatus status) {
+        this(id, doctorId, date, start, end, capacity, booked, status, null, null, null);
+    }
+
+    ScheduleView withProvider(String name, String title, String department) {
+        return new ScheduleView(id, doctorId, workDate, startTime, endTime, capacity, bookedCount,
+            status, name, title, department);
+    }
+
     public static ScheduleView from(DoctorSchedule schedule) {
         return new ScheduleView(
             schedule.getId(),

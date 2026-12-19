@@ -38,6 +38,18 @@ public class HandoffTicket {
     @Column(name = "resolved_at")
     private Instant resolvedAt;
 
+    public enum Resolution { ANSWERED, REFERRED, FOLLOW_UP_ARRANGED, DUPLICATE }
+
+    @Column(name = "resolved_by", length = 100)
+    private String resolvedBy;
+
+    @Enumerated(EnumType.STRING)
+    @Column(length = 40)
+    private Resolution resolution;
+
+    public String getResolvedBy() { return resolvedBy; }
+    public Resolution getResolution() { return resolution; }
+
     protected HandoffTicket() {}
 
     public HandoffTicket(String patientId, String conversationId, String reason) {
@@ -56,8 +68,10 @@ public class HandoffTicket {
     public Instant getCreatedAt() { return createdAt; }
     public Instant getResolvedAt() { return resolvedAt; }
 
-    public void resolve() {
+    public void resolve(String actor, Resolution outcome) {
         if (status == Status.OPEN) {
+            resolvedBy = actor;
+            resolution = outcome;
             status = Status.RESOLVED;
             resolvedAt = Instant.now();
         }

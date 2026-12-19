@@ -43,6 +43,8 @@ public final class StaffHelpRequestDetector {
             return "";
         }
         return Normalizer.normalize(message, Normalizer.Form.NFKC)
-            .toLowerCase(java.util.Locale.ROOT).replaceAll("\\s+", " ");
+            .toLowerCase(java.util.Locale.ROOT).replaceAll("\\s+", " ")
+            .replaceAll("(?:不要|不需要|不用|不想|无需|别|拒绝|如何|怎么|能否|是否)(?:再|帮我|给我)?"
+                + "(?:转接?|找|联系|请求|咨询)?(?:人工客服|工作人员|医护人员|真人|人工|客服)", "");
     }
 }

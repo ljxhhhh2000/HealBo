@@ -193,7 +193,7 @@ class KnowledgePersistenceTest {
         assertThat(saved.getStatus()).isEqualTo(HandoffTicket.Status.OPEN);
         assertThat(saved.getCreatedAt()).isNotNull();
         assertThat(saved.getResolvedAt()).isNull();
-        saved.resolve();
+        saved.resolve("admin-synthetic", HandoffTicket.Resolution.REFERRED);
         handoffTickets.save(saved);
         entityManager.flush();
         entityManager.clear();
@@ -201,6 +201,8 @@ class KnowledgePersistenceTest {
         HandoffTicket resolved = handoffTickets.findById(ticket.getId()).orElseThrow();
         assertThat(resolved.getStatus()).isEqualTo(HandoffTicket.Status.RESOLVED);
         assertThat(resolved.getResolvedAt()).isNotNull();
+        assertThat(resolved.getResolvedBy()).isEqualTo("admin-synthetic");
+        assertThat(resolved.getResolution()).isEqualTo(HandoffTicket.Resolution.REFERRED);
     }
 
     @Test

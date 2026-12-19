@@ -26,7 +26,7 @@ public record AppointmentView(
             appointment.getAppointmentNo(),
             appointment.getPatientId(),
             appointment.getScheduleId(),
-            ScheduleView.from(schedule),
+            appointment.scheduleView(schedule),
             startsAt(schedule, clinicZone),
             appointment.getStatus(),
             appointment.getCreatedAt(),

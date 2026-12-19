@@ -32,6 +32,12 @@ public class ScheduleController {
         this.clinicClock = clinicClock;
     }
 
+    @GetMapping("/calendar")
+    public java.util.Map<String, String> calendar() {
+        return java.util.Map.of("today", LocalDate.now(clinicClock).toString(),
+            "timeZone", clinicClock.getZone().getId());
+    }
+
     @GetMapping("/by-department")
     public List<ScheduleView> queryDepartmentSchedules(
             @RequestParam Long departmentId,

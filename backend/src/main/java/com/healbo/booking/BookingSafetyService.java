@@ -19,10 +19,18 @@ public class BookingSafetyService {
         this.triageSessions = triageSessions;
     }
 
+    public boolean blockedAtCommit(String patientId) {
+        return emergencyHolds.lockAndCheck(patientId) || latestTriageBlocks(patientId);
+    }
+
     public boolean isEmergencyBlocked(String patientId) {
         if (emergencyHolds.isBlocked(patientId)) {
             return true;
         }
+        return latestTriageBlocks(patientId);
+    }
+
+    private boolean latestTriageBlocks(String patientId) {
         try {
             List<TriageSessionDocument> latest = triageSessions
                 .findByPatientIdOrderByCreatedAtDesc(patientId);

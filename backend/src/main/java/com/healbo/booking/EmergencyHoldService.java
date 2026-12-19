@@ -38,6 +38,13 @@ public class EmergencyHoldService {
         }
     }
 
+    public boolean lockAndCheck(String patientId) {
+        if (patientId == null || patientId.isBlank()) return true;
+        var state = repository.lockState(patientId);
+        return localFailClosedHolds.containsKey(patientId)
+            || state.filter(value -> !"CLEARED".equals(value)).isPresent();
+    }
+
     public boolean isBlocked(String patientId) {
         if (patientId == null || patientId.isBlank() || localFailClosedHolds.containsKey(patientId)) {
             return true;

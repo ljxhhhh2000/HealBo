@@ -65,6 +65,28 @@ public class AdminHospitalController {
         return doctors.findAll().stream().map(DoctorController.DoctorView::from).toList();
     }
 
+    @PostMapping("/departments/{id}/activate")
+    @org.springframework.transaction.annotation.Transactional
+    public DepartmentController.DepartmentView activateDepartment(@PathVariable Long id) {
+        Department department = departments.findById(id)
+            .orElseThrow(() -> new NoSuchElementException("科室不存在"));
+        department.activate();
+        audit.currentSuccess("DEPARTMENT_ACTIVATE", "DEPARTMENT", id.toString(), AuditDetails.empty());
+        return DepartmentController.DepartmentView.from(departments.save(department));
+    }
+
+    @PostMapping("/doctors/{id}/activate")
+    @org.springframework.transaction.annotation.Transactional
+    public DoctorController.DoctorView activateDoctor(@PathVariable Long id) {
+        Doctor doctor = doctors.findById(id).orElseThrow(() -> new NoSuchElementException("医生不存在"));
+        if (departments.findByIdAndActiveTrue(doctor.getDepartmentId()).isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "请先启用医生所属科室");
+        }
+        doctor.activate();
+        audit.currentSuccess("DOCTOR_ACTIVATE", "DOCTOR", id.toString(), AuditDetails.empty());
+        return DoctorController.DoctorView.from(doctors.save(doctor));
+    }
+
     @PostMapping("/departments/{id}/deactivate")
     public DepartmentController.DepartmentView deactivateDepartment(@PathVariable Long id) {
         try {

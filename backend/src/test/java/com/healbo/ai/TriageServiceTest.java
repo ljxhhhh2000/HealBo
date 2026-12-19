@@ -289,7 +289,7 @@ class TriageServiceTest {
         assertThat(saved.getConversationId()).isEqualTo("42");
         assertThat(saved.getSanitizedSummary()).doesNotContain(rawSymptoms, PHONE);
         assertThat(saved.getResult()).isEqualTo(result);
-        assertThat(saved.getRuleVersion()).isEqualTo("1.1");
+        assertThat(saved.getRuleVersion()).isEqualTo(EmergencyRuleEngine.VERSION);
         assertThat(saved.getModelName()).isEqualTo("not-called");
         assertThat(saved.getCreatedAt()).isBetween(before, Instant.now());
     }
@@ -566,7 +566,7 @@ class TriageServiceTest {
         assertThat(saved.getConversationId()).isEqualTo("7");
         assertThat(saved.getPatientId()).isEqualTo(PATIENT_ID);
         assertThat(saved.getResult()).isEqualTo(result);
-        assertThat(saved.getRuleVersion()).isEqualTo("1.1");
+        assertThat(saved.getRuleVersion()).isEqualTo(EmergencyRuleEngine.VERSION);
         assertThat(saved.getModelName()).isEqualTo("offline-triage-model");
     }
 

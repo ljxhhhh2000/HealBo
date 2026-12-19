@@ -110,10 +110,7 @@ export class WorkspacePage {
   }
 
   async book(departmentId: number, date: string, start: string) {
-    await this.page.goto('/chat')
-    await this.page.getByRole('button', { name: '新建对话', exact: true }).click()
-    await this.page.getByRole('textbox', { name: '消息内容' }).fill('关节疼痛三天，想预约风湿免疫科')
-    await this.page.getByRole('button', { name: '发送', exact: true }).click()
+    await this.page.goto('/booking')
     await this.page.getByLabel('预约科室').selectOption(String(departmentId))
     await this.page.getByLabel('就诊日期').fill(date)
     await this.page.getByRole('button', { name: '查询号源', exact: true }).click()

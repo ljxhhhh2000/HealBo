@@ -11,6 +11,11 @@ import org.springframework.transaction.annotation.Transactional;
 public interface EmergencyHoldRepository extends JpaRepository<EmergencyHold, String> {
     Optional<EmergencyHold> findByPatientId(String patientId);
 
+    // A scalar locking read sees the latest committed state even when the
+    // persistence context already contains an older EmergencyHold.
+    @Query(value = "SELECT state FROM emergency_hold WHERE patient_id = :id FOR UPDATE", nativeQuery = true)
+    Optional<String> lockState(@Param("id") String patientId);
+
     @Transactional
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("update EmergencyHold hold set hold.state = com.healbo.booking.EmergencyHoldState.ACTIVE, "

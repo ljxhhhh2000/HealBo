@@ -6,6 +6,12 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class StaffHelpRequestDetectorTest {
+    @org.junit.jupiter.api.Test
+    void rejectsDenialButKeepsSubsequentRequest() {
+        org.assertj.core.api.Assertions.assertThat(StaffHelpRequestDetector.requestsStaffHelp("不要转人工，我咳嗽三天了")).isFalse();
+        org.assertj.core.api.Assertions.assertThat(StaffHelpRequestDetector.requestsStaffHelp("不用转人工，但现在请联系工作人员")).isTrue();
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
         "请帮我联系人工客服",

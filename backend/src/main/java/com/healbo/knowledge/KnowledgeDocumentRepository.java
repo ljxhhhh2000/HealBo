@@ -14,7 +14,10 @@ public interface KnowledgeDocumentRepository extends JpaRepository<KnowledgeDocu
 
     Optional<KnowledgeDocument> findByIdAndStatus(Long id, KnowledgeStatus status);
 
-    Optional<KnowledgeDocument> findFirstBySourceNameOrderByVersionDesc(String sourceName);
+    Optional<KnowledgeDocument> findFirstBySourceNameAndDepartmentIdOrderByVersionDesc(
+        String sourceName, Long departmentId);
+
+    List<KnowledgeSummary> findAllProjectedByOrderByCreatedAtDescIdDesc();
 
     @Query("select document.sourceName from KnowledgeDocument document where document.id = :id")
     Optional<String> findSourceNameById(@Param("id") Long id);

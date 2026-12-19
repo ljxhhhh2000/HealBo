@@ -37,10 +37,13 @@ export interface ChatMessage {
 export interface ChatSession {
   conversation: Conversation
   messages: ChatMessage[]
+  hasEarlier?: boolean
+  lastTriage?: ChatMessage | null
 }
 
 export interface ChatResponse {
   conversationId: string
+  exchange?: ChatMessage[]
   answer: string
   sources: AnswerSource[]
   traceId: string | null
@@ -60,7 +63,7 @@ export interface KnowledgeDocument {
   id: number
   title: string
   sourceName: string
-  content: string
+  content?: string
   version: number
   status: KnowledgeStatus
   departmentId: number | null
@@ -77,4 +80,6 @@ export interface HandoffTicket {
   status: 'OPEN' | 'RESOLVED'
   createdAt: string
   resolvedAt: string | null
+  resolvedBy?: string | null
+  resolution?: 'ANSWERED' | 'REFERRED' | 'FOLLOW_UP_ARRANGED' | 'DUPLICATE' | null
 }

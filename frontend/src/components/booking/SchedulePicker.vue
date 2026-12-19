@@ -6,6 +6,8 @@ import type { BookingSchedule } from '../../types/booking'
 
 const props = withDefaults(defineProps<{
   departments: Department[]
+  doctors?: { id: number, name: string, title?: string }[]
+  today?: string
   departmentId?: number | null
   disabled?: boolean
 }>(), {
@@ -18,7 +20,21 @@ const emit = defineEmits<{
   select: [schedule: BookingSchedule | null]
 }>()
 
-const workDate = ref(localToday())
+const workDate = ref(props.today || localToday())
+const searched = ref(false)
+const touched = ref(false)
+watch(() => props.today, date => { if (date && !touched.value) workDate.value = date })
+function nextDate() {
+  const day = new Date(workDate.value + 'T00:00:00Z')
+  day.setUTCDate(day.getUTCDate()+1)
+  touched.value = true
+  workDate.value = day.toISOString().slice(0,10)
+}
+function provider(schedule: BookingSchedule) {
+  if (schedule.doctorName) return [schedule.doctorName, schedule.doctorTitle].filter(Boolean).join(' · ')
+  const doctor = props.doctors?.find(item => item.id === schedule.doctorId)
+  return doctor ? [doctor.name, doctor.title].filter(Boolean).join(' · ') : '医生 #' + schedule.doctorId
+}
 const schedules = ref<BookingSchedule[]>([])
 const loading = ref(false)
 const errorMessage = ref('')
@@ -33,6 +49,7 @@ function localToday() {
 }
 
 function clearSchedules() {
+  searched.value = false
   queryVersion += 1
   loading.value = false
   schedules.value = []
@@ -54,6 +71,11 @@ async function querySchedules() {
     return
   }
 
+  if (props.today && workDate.value < props.today) {
+    errorMessage.value = '请选择今天或之后的日期'
+    return
+  }
+
   const version = ++queryVersion
   loading.value = true
   errorMessage.value = ''
@@ -62,6 +84,7 @@ async function querySchedules() {
   try {
     const result = await listBookableSchedules(selectedDepartmentId, workDate.value)
     if (version !== queryVersion) return
+    searched.value = true
     schedules.value = result
   } catch (error) {
     if (version !== queryVersion) return
@@ -98,7 +121,7 @@ function selectSchedule(schedule: BookingSchedule) {
       </label>
       <label>
         <span>就诊日期</span>
-        <input v-model="workDate" type="date" aria-label="就诊日期" :disabled="disabled" />
+        <input v-model="workDate" :min="today" @input="touched=true" type="date" aria-label="就诊日期" :disabled="disabled" />
       </label>
     </div>
 
@@ -113,14 +136,15 @@ function selectSchedule(schedule: BookingSchedule) {
 
     <p v-if="errorMessage" class="booking-error" role="alert">{{ errorMessage }}</p>
     <div v-else-if="!loading && schedules.length === 0" class="schedule-empty">
-      暂无已查询号源。请选择科室和日期后查询。
+      <template v-if="searched">该科室当天暂无可预约号源。<button type="button" :disabled="disabled" @click="nextDate">换到下一天</button></template>
+      <template v-else>请选择科室和日期后查询。</template>
     </div>
 
     <ul v-if="schedules.length" class="schedule-list" aria-label="可预约号源">
       <li v-for="schedule in schedules" :key="schedule.id">
         <div class="schedule-copy">
           <strong>{{ schedule.startTime }} - {{ schedule.endTime }}</strong>
-          <span>医生 #{{ schedule.doctorId }} · 排班 #{{ schedule.id }}</span>
+          <span>{{ provider(schedule) }}</span>
           <small>已预约 {{ schedule.bookedCount }} / {{ schedule.capacity }} · 剩余 {{ remaining(schedule) }} 个号源</small>
         </div>
         <button
@@ -147,8 +171,8 @@ function selectSchedule(schedule: BookingSchedule) {
   background: #fafbfd;
 }
 
-.booking-section-heading,
-.schedule-copy {
+.schedule-copy { display:grid; gap:6px; min-width:0 }
+.booking-section-heading {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -157,8 +181,8 @@ function selectSchedule(schedule: BookingSchedule) {
 
 .booking-eyebrow {
   margin: 0 0 4px;
-  color: #1f6feb;
-  font-size: 10px;
+  color: #087e78;
+  font-size: 14px;
   font-weight: 600;
   letter-spacing: .08em;
 }
@@ -174,13 +198,13 @@ h3 {
   border-radius: 10px;
   background: #eef7f0;
   color: #287a46;
-  font-size: 10px;
+  font-size: 14px;
   white-space: nowrap;
 }
 
 .schedule-filters {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr;
   gap: 10px;
 }
 
@@ -190,30 +214,30 @@ h3 {
   flex-direction: column;
   gap: 6px;
   color: #667085;
-  font-size: 11px;
+  font-size: 14px;
 }
 
 select,
 input {
   width: 100%;
   min-width: 0;
-  height: 34px;
+  height: 42px;
   padding: 0 8px;
   border: 1px solid #d7deea;
   border-radius: 6px;
   background: #fff;
   color: #25324a;
-  font-size: 12px;
+  font-size: 14px;
 }
 
 button {
   min-height: 34px;
   padding: 0 12px;
-  border: 1px solid #1f6feb;
+  border: 1px solid #087e78;
   border-radius: 6px;
-  background: #1f6feb;
+  background: #087e78;
   color: #fff;
-  font-size: 12px;
+  font-size: 14px;
   cursor: pointer;
 }
 
@@ -235,7 +259,7 @@ button:disabled {
   border-radius: 6px;
   background: #fff1f0;
   color: #b42318;
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.5;
 }
 
@@ -278,7 +302,7 @@ button:disabled {
 .schedule-copy span,
 .schedule-copy small {
   color: #667085;
-  font-size: 10px;
+  font-size: 14px;
   overflow-wrap: anywhere;
 }
 
@@ -290,6 +314,6 @@ button:disabled {
   flex: 0 0 auto;
   border-color: #b9d2fb;
   background: #eef5ff;
-  color: #1f6feb;
+  color: #087e78;
 }
 </style>

@@ -142,6 +142,6 @@ describe('AI API client', () => {
     fetchMock
       .mockResolvedValueOnce(response({ token: 'test-csrf-token' }))
       .mockResolvedValueOnce(response({ message: 'Knowledge indexing is temporarily unavailable' }, 503))
-    await expect(approveKnowledge(2)).rejects.toThrow('Knowledge indexing is temporarily unavailable')
+    await expect(approveKnowledge(2)).rejects.toThrow('资料索引暂时不可用')
   })
 })

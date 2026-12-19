@@ -7,10 +7,6 @@ MAX_ATTEMPTS="${VERIFY_MAX_ATTEMPTS:-30}"
 RETRY_DELAY_SECONDS="${VERIFY_RETRY_DELAY_SECONDS:-2}"
 BASE_URL="${HEALBO_BASE_URL:-http://localhost:5173}"
 API_URL="${HEALBO_API_URL:-http://localhost:8080}"
-PATIENT_USERNAME="${HEALBO_DEMO_PATIENT_USERNAME:?Set an existing test patient login}"
-PATIENT_PASSWORD="${HEALBO_DEMO_PATIENT_PASSWORD:?Set the test patient password}"
-ADMIN_USERNAME="${HEALBO_BOOTSTRAP_ADMIN_EMAIL:?Set an existing administrator email}"
-ADMIN_PASSWORD="${HEALBO_BOOTSTRAP_ADMIN_PASSWORD:?Set the administrator password}"
 VERIFY_DATE="${HEALBO_VERIFY_DATE:-$(date -u +%F)}"
 TMP_DIR="$(mktemp -d)"
 RESPONSE_FILE="$TMP_DIR/response.json"
@@ -112,6 +108,16 @@ login() {
 wait_for_health 'API health' "$API_URL/actuator/health"
 wait_for_health 'Proxied API health' "$BASE_URL/api/actuator/health"
 request 'Web shell' GET "$BASE_URL/"
+
+if [[ "${HEALBO_VERIFY_LOGIN:-0}" != 1 ]]; then
+  printf 'Read-only health checks passed. Login verification disabled.\n'
+  exit 0
+fi
+printf 'Optional login verification may change login attempt counters.\n'
+PATIENT_USERNAME="${HEALBO_DEMO_PATIENT_USERNAME:?Set an existing test patient login}"
+PATIENT_PASSWORD="${HEALBO_DEMO_PATIENT_PASSWORD:?Set the test patient password}"
+ADMIN_USERNAME="${HEALBO_BOOTSTRAP_ADMIN_EMAIL:?Set an existing administrator email}"
+ADMIN_PASSWORD="${HEALBO_BOOTSTRAP_ADMIN_PASSWORD:?Set the administrator password}"
 
 PATIENT_COOKIES="$TMP_DIR/patient.cookies"
 ADMIN_COOKIES="$TMP_DIR/admin.cookies"

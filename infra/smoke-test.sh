@@ -305,7 +305,7 @@ check_milvus_health() {
   return 1
 }
 
-check_endpoint 'API health' 'http://localhost:8080/actuator/health' '"status":"UP"'
+check_endpoint 'API health' "${HEALBO_API_URL:-http://localhost:8080}/actuator/health" '"status":"UP"'
 check_endpoint 'Web' "$BASE_URL/"
 check_endpoint 'Proxied API health' "$BASE_URL/api/actuator/health" '"status":"UP"'
 check_milvus_health

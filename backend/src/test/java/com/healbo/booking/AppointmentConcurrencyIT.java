@@ -73,8 +73,10 @@ class AppointmentConcurrencyIT {
     @Autowired
     private CancellationService cancellations;
 
-    @Autowired
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
     private PreviewTokenService tokens;
+
+    @Autowired private com.healbo.conversation.ChatService chat;
 
     @Autowired
     private DoctorScheduleRepository schedules;
@@ -93,6 +95,59 @@ class AppointmentConcurrencyIT {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired private EmergencyHoldService holds;
+    @Autowired private org.springframework.transaction.PlatformTransactionManager transactions;
+
+    @Test
+    void ongoingEmergencyFromChatStopsAnAlreadyStartedBookingBeforeCapacityChanges() throws Exception {
+        DoctorSchedule slot = schedule(BOOKING_DATE, START_TIME, 1);
+        String patient = patientId();
+        var session = chat.createConversation(patient, "合成咨询");
+        String token = appointments.preview(patient, slot.getId()).previewToken();
+        CountDownLatch passedInitialCheck = new CountDownLatch(1);
+        org.mockito.Mockito.doAnswer(call -> {
+            Object parsed = call.callRealMethod();
+            passedInitialCheck.countDown();
+            return parsed;
+        }).when(tokens).parse(token);
+
+        java.util.concurrent.CompletableFuture<AppointmentView> booking;
+        try (var connection = jdbc.getDataSource().getConnection()) {
+            connection.setAutoCommit(false);
+            try (var lock = connection.prepareStatement("SELECT id FROM doctor_schedule WHERE id = ? FOR UPDATE")) {
+                lock.setLong(1, slot.getId());
+                try (var result = lock.executeQuery()) {
+                    assertThat(result.next()).isTrue();
+                }
+                booking = java.util.concurrent.CompletableFuture.supplyAsync(
+                    () -> appointments.create(patient, token, idempotencyKey(), traceId()));
+                assertThat(passedInitialCheck.await(10, TimeUnit.SECONDS)).isTrue();
+                var response = chat.sendMessage(session.getId(), patient, "10分钟前开始昏迷至今未醒");
+                assertThat(response.triage().result().requiresEmergencyCare()).isTrue();
+                assertThat(response.exchange()).hasSize(2);
+                assertThat(holds.isBlocked(patient)).isTrue();
+                assertThat(booking.isDone()).isFalse();
+            } finally {
+                connection.rollback();
+            }
+        }
+        assertThatThrownBy(() -> booking.get(15, TimeUnit.SECONDS))
+            .hasCauseInstanceOf(AppointmentService.EmergencyCareRequiredException.class);
+        assertThat(count("SELECT COUNT(*) FROM appointment WHERE schedule_id = ?", slot.getId())).isZero();
+        assertThat(count("SELECT booked_count FROM doctor_schedule WHERE id = ?", slot.getId())).isZero();
+    }
+
+    @Test
+    void lockingDecisionSeesAConcurrentHoldEvenAfterConsistentRead() {
+        String patient = patientId();
+        new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(tx -> {
+            assertThat(holds.isBlocked(patient)).isFalse();
+            java.util.concurrent.CompletableFuture.runAsync(
+                () -> holds.recordEmergency(patient, "DETERMINISTIC_RULE")).orTimeout(10, TimeUnit.SECONDS).join();
+            assertThat(holds.lockAndCheck(patient)).isTrue();
+        });
+    }
 
     private Doctor doctor;
 
@@ -143,7 +198,9 @@ class AppointmentConcurrencyIT {
             assertThat(count("SELECT COUNT(*) FROM appointment WHERE schedule_id = ?", schedule.getId()))
                 .isEqualTo(1);
             assertThat(scheduleState(schedule.getId())).isEqualTo(new ScheduleState(1, "FULL"));
-            assertThat(count("SELECT COUNT(*) FROM audit_log WHERE action = 'APPOINTMENT_CREATE'"))
+            assertThat(count("SELECT COUNT(*) FROM audit_log WHERE action = 'APPOINTMENT_CREATE' AND result = 'SUCCESS'"))
+                .isEqualTo(1);
+            assertThat(count("SELECT COUNT(*) FROM audit_log WHERE action = 'APPOINTMENT_CREATE' AND result = 'FAILURE'"))
                 .isEqualTo(1);
             assertThat(count("SELECT COUNT(*) FROM idempotency_record")).isEqualTo(1);
             assertThat(count("SELECT COUNT(*) FROM idempotency_record WHERE status = 'COMPLETED'"))
@@ -237,7 +294,7 @@ class AppointmentConcurrencyIT {
         assertThat(jdbc.queryForObject(
             "SELECT appointment_id FROM idempotency_record WHERE user_id = ? AND idempotency_key = ?",
             Long.class, patient, key)).isEqualTo(first.id());
-        assertThat(count("SELECT COUNT(*) FROM audit_log WHERE actor_id = ?", patient)).isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM audit_log WHERE result = 'SUCCESS' AND actor_id = ?", patient)).isEqualTo(1);
     }
 
     @Test
@@ -301,7 +358,7 @@ class AppointmentConcurrencyIT {
         assertThat(scheduleState(schedule.getId())).isEqualTo(new ScheduleState(1, "FULL"));
         assertThat(count("SELECT COUNT(*) FROM idempotency_record WHERE user_id = ? AND idempotency_key = ?",
             patient, key)).isZero();
-        assertThat(count("SELECT COUNT(*) FROM audit_log WHERE actor_id = ?", patient)).isZero();
+        assertThat(count("SELECT COUNT(*) FROM audit_log WHERE result = 'SUCCESS' AND actor_id = ?", patient)).isZero();
     }
 
     @Test
@@ -322,7 +379,7 @@ class AppointmentConcurrencyIT {
         assertThat(scheduleState(schedule.getId())).isEqualTo(new ScheduleState(1, "FULL"));
         assertThat(count("SELECT COUNT(*) FROM idempotency_record WHERE user_id = ? AND idempotency_key = ?",
             otherPatient, otherKey)).isZero();
-        assertThat(count("SELECT COUNT(*) FROM audit_log WHERE actor_id = ?", otherPatient)).isZero();
+        assertThat(count("SELECT COUNT(*) FROM audit_log WHERE result = 'SUCCESS' AND actor_id = ?", otherPatient)).isZero();
     }
 
     private BookingAttempt createAfterStart(

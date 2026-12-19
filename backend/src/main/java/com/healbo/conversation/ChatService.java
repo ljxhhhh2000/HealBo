@@ -101,8 +101,28 @@ public class ChatService {
         if (patientId == null || patientId.isBlank()) {
             throw new AccessDeniedException("Authentication required");
         }
-        String normalizedTitle = title == null || title.isBlank() ? "新对话" : title.trim();
+        String normalizedTitle = title == null || title.isBlank() ? "新对话" : checkedTitle(title);
         return conversations.save(new ConversationDocument(patientId, normalizedTitle));
+    }
+
+    private static String checkedTitle(String title) {
+        if (title == null || title.isBlank() || title.strip().length() > 60) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "标题需为 1 至 60 个字符");
+        }
+        return title.strip();
+    }
+
+    public ConversationDocument rename(String id, String patient, String title) {
+        loadForPatient(id, patient);
+        conversations.rename(id, patient, checkedTitle(title), java.time.Instant.now());
+        return loadForPatient(id, patient);
+    }
+
+    public void setRemoved(String id, String patient, boolean removed) {
+        conversations.findById(id).filter(c -> c.getPatientId().equals(patient))
+            .orElseThrow(() -> new NoSuchElementException("对话不存在"));
+        if (removed) conversations.removeOwned(id, patient);
+        else conversations.restoreOwned(id, patient);
     }
 
     public List<ConversationDocument> listForPatient(String patientId) {
@@ -118,7 +138,62 @@ public class ChatService {
         if (!conversation.getPatientId().equals(patientId)) {
             throw new AccessDeniedException("Access denied");
         }
+        if (conversation.isRemoved()) throw new NoSuchElementException("对话已移除");
         return conversation;
+    }
+
+    // This event is published after the booking transaction has committed.
+    @org.springframework.context.event.EventListener
+    public void recordReceipt(com.healbo.booking.AppointmentController.ConfirmedFromChat event) {
+        var appointment = event.appointment();
+        try {
+            var chat = loadForPatient(event.conversationId(), appointment.patientId());
+            var receipt = MessageDocument.system(chat.getId(), "预约已确认 · " + appointment.appointmentNo()
+                + "。最新状态请查看「我的预约」。");
+            receipt.preservePersistenceIdentity("receipt-" + appointment.id(), appointment.createdAt(),
+                Map.of("appointmentId", appointment.id()));
+            messages.insert(receipt);
+            conversations.touchOwned(chat.getId(), appointment.patientId(), java.time.Instant.now());
+        } catch (org.springframework.dao.DuplicateKeyException replay) {
+            // Same idempotent booking. Keep the original receipt and conversation.
+        } catch (RuntimeException unavailable) {
+            logger.warn("event=booking_receipt_unavailable");
+        }
+    }
+
+    private static final int PAGE_SIZE = 50;
+
+    public List<ConversationDocument> recentConversations(String patientId, String before) {
+        var page = org.springframework.data.domain.PageRequest.of(0, PAGE_SIZE);
+        if (before == null) return conversations.recent(patientId, page);
+        var cursor = loadForPatient(before, patientId);
+        return conversations.older(patientId, cursor.getUpdatedAt(), cursor.getId(), page);
+    }
+
+    public record HistoryPage(ConversationDocument conversation, List<MessageDocument> messages,
+                              boolean hasEarlier, MessageDocument lastTriage) {}
+
+    public HistoryPage history(String id, String patientId, String before) {
+        var chat = loadForPatient(id, patientId);
+        var page = org.springframework.data.domain.PageRequest.of(0, PAGE_SIZE + 1);
+        List<MessageDocument> rows;
+        if (before == null) {
+            rows = messages.recent(id, page);
+        } else {
+            var cursor = messages.findById(before).filter(m -> id.equals(m.getConversationId()))
+                .orElseThrow(() -> new NoSuchElementException("消息不存在"));
+            Object key = org.bson.types.ObjectId.isValid(before) ? new org.bson.types.ObjectId(before) : before;
+            rows = messages.older(id, cursor.getCreatedAt(), key, page);
+        }
+        boolean hasEarlier = rows.size() > PAGE_SIZE;
+        var slice = rows.subList(0, Math.min(rows.size(), PAGE_SIZE));
+        MessageDocument lastTriage = null;
+        if (before == null && hasEarlier && slice.stream().noneMatch(m ->
+                m.getMetadata() != null && m.getMetadata().containsKey("triage"))) {
+            lastTriage = messages.triageHistory(id, org.springframework.data.domain.PageRequest.of(0, 1))
+                .stream().findFirst().orElse(null);
+        }
+        return new HistoryPage(chat, slice.reversed(), hasEarlier, lastTriage);
     }
 
     public List<MessageDocument> messagesFor(String conversationId) {
@@ -206,7 +281,14 @@ public class ChatService {
             for (ChatIntentRouter.Part part : parts) {
                 switch (part.intent()) {
                     case HOSPITAL -> {
-                        GroundedAnswer grounded = withOneRetry(() -> answers.answer(part.text(), null,
+                        var named = hospitalTools.listDepartments().stream()
+                            .filter(dept -> part.text().contains(dept.name())).toList();
+                        if (named.size() > 1) {
+                            replies.add("这几个科室的安排可能不同，请先选择一个科室查询。");
+                            continue;
+                        }
+                        Long departmentId = named.isEmpty() ? null : named.getFirst().id();
+                        GroundedAnswer grounded = withOneRetry(() -> answers.answer(part.text(), departmentId,
                             conversation.getId(), toolProvider(), memory, patientId, part.reply()));
                         replies.add(renumberCitations(grounded, sources.size()));
                         sources.addAll(grounded.sources());
@@ -315,11 +397,13 @@ public class ChatService {
         Map<String, Object> metadata = new LinkedHashMap<>();
         metadata.put("sources", answer.sources().stream().map(ChatService::sourceMetadata).toList());
         metadata.put("traceId", answer.traceId());
+        if (triageResult != null) metadata.put("triage", triageResult);
         assistantMessage.setMetadata(metadata);
         messages.saveAll(List.of(userMessage, assistantMessage));
-        conversation.touch();
-        conversations.save(conversation);
-        return new ChatResponse(conversation.getId(), answer.answer(), answer.sources(), answer.traceId(), triageResult);
+        // Never replace a conversation with a stale copy after a slow model call.
+        conversations.touchOwned(conversation.getId(), conversation.getPatientId(), java.time.Instant.now());
+        return new ChatResponse(conversation.getId(), answer.answer(), answer.sources(), answer.traceId(), triageResult,
+            List.of(userMessage, assistantMessage));
     }
 
     private ToolProvider toolProvider() {

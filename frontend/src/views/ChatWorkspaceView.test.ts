@@ -143,7 +143,7 @@ function expectSharedControlsDisabled(wrapper: ReturnType<typeof mountView>) {
     expect(wrapper.get(selector).attributes('disabled'), selector).toBeDefined()
   }
   expect(buttonByText(wrapper, '新建对话').attributes('disabled')).toBeDefined()
-  expect(wrapper.get('textarea').attributes('disabled')).toBeDefined()
+  expect(wrapper.get('.message-composer textarea').attributes('disabled')).toBeDefined()
   expect(buttonByText(wrapper, '发送').attributes('disabled')).toBeDefined()
 }
 
@@ -152,7 +152,7 @@ function expectSharedControlsEnabled(wrapper: ReturnType<typeof mountView>) {
     expect(wrapper.get(selector).attributes('disabled'), selector).toBeUndefined()
   }
   expect(buttonByText(wrapper, '新建对话').attributes('disabled')).toBeUndefined()
-  expect(wrapper.get('textarea').attributes('disabled')).toBeUndefined()
+  expect(wrapper.get('.message-composer textarea').attributes('disabled')).toBeUndefined()
   expect(buttonByText(wrapper, '发送').attributes('disabled')).toBeUndefined()
 }
 
@@ -189,6 +189,30 @@ describe('ChatWorkspaceView loading', () => {
     vi.mocked(listBookableSchedules).mockResolvedValue([schedule])
     vi.mocked(createAppointmentPreview).mockResolvedValue(preview)
     vi.mocked(createAppointment).mockResolvedValue(appointment)
+  })
+
+  it('opens a clean local draft and creates only on send', async () => {
+    vi.mocked(listConversations).mockResolvedValue([])
+    const wrapper = mountView()
+    await rendered()
+    await buttonByText(wrapper,'新建对话').trigger('click')
+    await buttonByText(wrapper,'新建对话').trigger('click')
+    expect(createConversation).not.toHaveBeenCalled()
+    await submitTriage(wrapper)
+    expect(createConversation).toHaveBeenCalledTimes(1)
+    expect(sendMessage).toHaveBeenCalledWith(otherConversation.id, '合成症状需要预约')
+  })
+
+  it('keeps drafts separate across conversations', async () => {
+    const wrapper = mountView()
+    await rendered()
+    wrapper.findComponent(MessageComposer).vm.$emit('update:modelValue','草稿 A')
+    wrapper.findComponent(ConversationList).vm.$emit('select', otherConversation.id)
+    await rendered()
+    expect(wrapper.findComponent(MessageComposer).props('modelValue')).toBe('')
+    wrapper.findComponent(ConversationList).vm.$emit('select', conversation.id)
+    await rendered()
+    expect(wrapper.findComponent(MessageComposer).props('modelValue')).toBe('草稿 A')
   })
 
   it('retains conversations and messages when departments fail', async () => {
@@ -249,6 +273,28 @@ describe('ChatWorkspaceView loading', () => {
     expect(createAppointment).not.toHaveBeenCalled()
   })
 
+  it('retains a selection across sessions but requires a fresh preview', async () => {
+    const wrapper = mountView()
+    await rendered()
+    await submitTriage(wrapper)
+    await selectFirstSchedule(wrapper)
+    wrapper.findComponent(ConversationList).vm.$emit('select', otherConversation.id)
+    await rendered()
+    expect(wrapper.text()).not.toContain('重新核对号源')
+    vi.mocked(loadConversation).mockResolvedValueOnce({
+      conversation, messages:[{...message,metadata:{triage:{result:{
+        departmentIds:[3],urgency:'ROUTINE',missingInformation:[],reasons:[],requiresEmergencyCare:false
+      }}}}]
+    })
+    wrapper.findComponent(ConversationList).vm.$emit('select', conversation.id)
+    await rendered()
+    expect(wrapper.text()).not.toContain('确认并提交预约')
+    await buttonByText(wrapper,'重新核对号源').trigger('click')
+    await rendered()
+    expect(createAppointmentPreview).toHaveBeenCalledTimes(2)
+    expect(createAppointment).not.toHaveBeenCalled()
+  })
+
   it('requires an explicit confirm click before creating the appointment', async () => {
     const wrapper = mountView()
     await rendered()
@@ -263,11 +309,11 @@ describe('ChatWorkspaceView loading', () => {
 
     expect(createAppointment).toHaveBeenCalledWith(
       'server-issued-preview-token',
-      expect.stringMatching(/^[0-9a-f-]{36}$/)
+      expect.stringMatching(/^[0-9a-f-]{36}$/), conversation.id
     )
     expect(wrapper.text()).toContain('预约已确认')
     expect(wrapper.text()).toContain('HB20261126SYNTHETIC0001')
-    expect(wrapper.text()).toContain('2026-11-27T01:00:00Z')
+    expect(wrapper.text()).toContain('2026-11-27 09:00 - 09:30')
   })
 
   it('locks all submission-competing controls and keeps the server result visible after success', async () => {
@@ -310,7 +356,7 @@ describe('ChatWorkspaceView loading', () => {
 
     expect(wrapper.text()).toContain('预约已确认')
     expect(wrapper.text()).toContain('HB20261126SYNTHETIC0001')
-    expect(wrapper.text()).toContain('2026-11-27T01:00:00Z')
+    expect(wrapper.text()).toContain('2026-11-27 09:00 - 09:30')
     expect(wrapper.text()).not.toContain('预约草案')
     expect(wrapper.text()).toContain('另一段合成咨询')
     expect(wrapper.text()).toContain('09:00 - 09:30')
@@ -336,8 +382,11 @@ describe('ChatWorkspaceView loading', () => {
     const wrapper = mountView()
     await rendered()
 
+    vi.mocked(loadConversation).mockRejectedValueOnce(new Error('offline'))
     await submitTriage(wrapper)
 
+    expect(wrapper.text()).toContain('消息已发送，历史同步失败')
+    expect(wrapper.text()).toContain('紧急提示')
     expect(wrapper.text()).toContain('紧急情况：请立即拨打 120')
     expect(wrapper.text()).not.toContain('选择号源')
     expect(wrapper.text()).not.toContain('预约草案')

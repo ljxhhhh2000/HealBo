@@ -180,7 +180,7 @@ public class TriageService {
         }
         ConversationDocument conversation = conversations.findById(conversationId)
             .orElseThrow(() -> new NoSuchElementException("Conversation not found"));
-        if (patientId == null || !patientId.equals(conversation.getPatientId())) {
+        if (conversation.isRemoved() || patientId == null || !patientId.equals(conversation.getPatientId())) {
             throw new AccessDeniedException("Access denied");
         }
     }
@@ -237,6 +237,7 @@ public class TriageService {
             validDepartmentIds.clear();
             validDepartmentNames.clear();
             missingInformation.add(MISSING_INFORMATION_PROMPT);
+            if (validUrgency && !invalidDepartment) missingInformation.add("暂时无法确定科室，请尽快线下咨询医生。");
         } else if (validDepartmentIds.isEmpty() && !invalidDepartment) {
             missingInformation.add(CONSERVATIVE_GUIDANCE);
         }

@@ -59,6 +59,17 @@ public class KnowledgeAdminController {
         return documents.findAllByOrderByCreatedAtDesc().stream().map(KnowledgeView::from).toList();
     }
 
+    @GetMapping("/summaries")
+    public List<KnowledgeSummary> summaries() {
+        return documents.findAllProjectedByOrderByCreatedAtDescIdDesc();
+    }
+
+    @GetMapping("/{id}")
+    public KnowledgeView detail(@PathVariable Long id) {
+        return documents.findById(id).map(KnowledgeView::from)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "资料不存在"));
+    }
+
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<?> upload(
         @RequestParam("title") String title,
@@ -99,7 +110,7 @@ public class KnowledgeAdminController {
         }
 
         try {
-            int nextVersion = documents.findFirstBySourceNameOrderByVersionDesc(sourceName)
+            int nextVersion = documents.findFirstBySourceNameAndDepartmentIdOrderByVersionDesc(sourceName, departmentId)
                 .map(existing -> Math.addExact(existing.getVersion(), 1))
                 .orElse(INITIAL_VERSION);
             KnowledgeDocument document = new KnowledgeDocument(

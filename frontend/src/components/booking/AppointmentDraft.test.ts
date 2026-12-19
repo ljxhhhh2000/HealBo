@@ -66,10 +66,10 @@ describe('AppointmentDraft', () => {
     expect(wrapper.text()).toContain('2026-11-27')
     expect(wrapper.text()).toContain('09:00 - 09:30')
     expect(wrapper.text()).toContain('医生 #11')
-    expect(wrapper.text()).toContain('排班 #7')
+    expect(wrapper.text()).not.toContain('排班 #7')
     expect(wrapper.text()).toContain('1 / 4')
-    expect(wrapper.text()).toContain('synthetic-patient')
-    expect(wrapper.text()).toContain('2026-11-26T10:10:00Z')
+    expect(wrapper.text()).not.toContain('synthetic-patient')
+    expect(wrapper.text()).toContain('18:10:00')
     expect(wrapper.text()).not.toContain(preview.previewToken)
     expect(wrapper.emitted('confirm')).toBeUndefined()
   })
@@ -114,6 +114,9 @@ describe('AppointmentDraft', () => {
     expect(wrapper.text()).toContain('预览已过期')
     await wrapper.get('button').trigger('click')
     expect(wrapper.emitted('confirm')).toBeUndefined()
+    await wrapper.findAll('button')[1].trigger('click')
+    expect(wrapper.emitted('renew')).toEqual([[preview.schedule]])
+    expect(wrapper.emitted('confirm')).toBeUndefined()
   })
 
   it('cleans up the draft expiry timer on unmount', async () => {
@@ -151,7 +154,7 @@ describe('AppointmentDraft', () => {
 
     expect(wrapper.text()).toContain('预约已确认')
     expect(wrapper.text()).toContain('HB20261126SYNTHETIC0001')
-    expect(wrapper.text()).toContain('2026-11-27T01:00:00Z')
+    expect(wrapper.text()).toContain('2026-11-27 09:00 - 09:30')
     expect(wrapper.find('button').exists()).toBe(false)
   })
 })

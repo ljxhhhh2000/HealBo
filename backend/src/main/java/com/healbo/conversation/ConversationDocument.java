@@ -12,6 +12,9 @@ public class ConversationDocument {
     @Indexed
     private String patientId;
     private String title;
+    private boolean removed;
+
+    public boolean isRemoved() { return removed; }
     private Instant createdAt;
     private Instant updatedAt;
 

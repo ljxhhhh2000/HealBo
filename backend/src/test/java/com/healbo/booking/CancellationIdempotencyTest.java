@@ -33,7 +33,7 @@ class CancellationIdempotencyTest {
     private static final Clock CLOCK = Clock.fixed(
         Instant.parse("2026-11-24T01:00:00Z"), ZoneId.of("Asia/Shanghai"));
     private static final String REQUEST_HASH =
-        "54bf11602497e1930f7def4102568e23f385c67c339f5fc0736a1dd28ad6b4df";
+        HashUtils.sha256("CANCEL:p1:42");
 
     private final AppointmentRepository appointments = mock(AppointmentRepository.class);
     private final DoctorScheduleRepository schedules = mock(DoctorScheduleRepository.class);

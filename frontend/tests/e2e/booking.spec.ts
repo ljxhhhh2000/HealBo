@@ -18,7 +18,7 @@ test('patient can book and cancel an appointment through the desktop UI', async 
   expect((await loginResponse).status()).toBe(200)
   await expect(page.getByRole('heading', { name: '登录 Healbo' })).toHaveCount(0)
 
-  await page.goto('/chat')
+  await expect(page.getByRole('textbox', { name: '消息内容' })).toBeVisible()
   await page.getByRole('button', { name: '新建对话', exact: true }).click()
   const composer = page.getByRole('textbox', { name: '消息内容' })
   await expect(composer).toBeEnabled()
@@ -30,6 +30,8 @@ test('patient can book and cancel an appointment through the desktop UI', async 
   const reply = await chatResponse
   expect(reply.status()).toBe(200)
   expect((await reply.json()).triage?.result?.departmentIds).toEqual(expect.arrayContaining([expect.any(Number)]))
+  const closedPanel = page.getByRole('button', { name: '分诊与预约', exact: true })
+  if (await closedPanel.isVisible()) await closedPanel.click()
   await expect(page.getByText('分诊等级', { exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: '选择号源' })).toBeVisible()
 
@@ -43,7 +45,10 @@ test('patient can book and cancel an appointment through the desktop UI', async 
   expect(schedulePayload).toEqual(expect.arrayContaining([expect.objectContaining({ id: schedule.id })]))
 
   const scheduleList = page.getByRole('list', { name: '可预约号源' })
-  await expect(scheduleList.getByText(`医生 #${schedule.doctorId} · 排班 #${schedule.id}`, { exact: true })).toBeVisible()
+  const providers = await (await patientApi.get('/api/doctors')).json() as {id: number, name: string}[]
+  const provider = providers.find(item => item.id === schedule.doctorId)
+  expect(provider).toBeDefined()
+  await expect(scheduleList.getByText(provider!.name).first()).toBeVisible()
   const previewResponse = page.waitForResponse((response) =>
     response.url().includes('/api/appointments/preview') && response.request().method() === 'POST'
   )
@@ -69,7 +74,7 @@ test('patient can book and cancel an appointment through the desktop UI', async 
   expect(appointment.appointmentNo).toMatch(/^HB\d{8}/)
   await expect(page.getByText(appointment.appointmentNo, { exact: true }).first()).toBeVisible()
 
-  await page.goto('/appointments')
+  await page.getByRole('menuitem', { name: '我的预约' }).click()
   await expect(page.getByRole('heading', { name: '我的预约' })).toBeVisible()
   const appointmentCard = page.locator('.appointment-card').filter({ hasText: appointment.appointmentNo })
   await expect(appointmentCard).toBeVisible()

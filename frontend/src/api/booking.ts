@@ -16,11 +16,11 @@ export function createAppointmentPreview(scheduleId: number): Promise<Appointmen
   return api(`/appointments/preview?scheduleId=${encodeURIComponent(scheduleId)}`, { method: 'POST' })
 }
 
-export function createAppointment(previewToken: string, idempotencyKey: string): Promise<Appointment> {
+export function createAppointment(previewToken: string, idempotencyKey: string, conversationId?: string): Promise<Appointment> {
   return api('/me/appointments', {
     method: 'POST',
     headers: { 'Idempotency-Key': idempotencyKey },
-    body: JSON.stringify({ previewToken })
+    body: JSON.stringify({ previewToken, conversationId })
   })
 }
 

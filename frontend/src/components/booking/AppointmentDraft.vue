@@ -5,7 +5,9 @@ import type { Appointment, AppointmentPreview } from '../../types/booking'
 const props = withDefaults(defineProps<{
   preview: AppointmentPreview | null
   appointment?: Appointment | null
+  timeZone?: string
   loading?: boolean
+  disabled?: boolean
   error?: string
 }>(), {
   appointment: null,
@@ -15,6 +17,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   confirm: [previewToken: string, idempotencyKey: string]
+  renew: [schedule: AppointmentPreview['schedule']]
 }>()
 
 const submitting = ref(false)
@@ -22,6 +25,11 @@ const idempotencyKey = ref('')
 const now = ref(Date.now())
 const maxTimerDelay = 2_147_483_647
 let expiryTimer: ReturnType<typeof setTimeout> | undefined
+const doctor = computed(() => schedule.value?.doctorName
+  ? [schedule.value.doctorName, schedule.value.doctorTitle].filter(Boolean).join(' · ')
+  : '医生 #' + schedule.value?.doctorId)
+const deadline = computed(() => props.preview ? new Date(props.preview.expiresAt).toLocaleTimeString('zh-CN',
+  { timeZone: props.timeZone || 'Asia/Shanghai', hour: '2-digit', minute:'2-digit', second:'2-digit' }) : '')
 const expired = computed(() => !props.preview || Date.parse(props.preview.expiresAt) <= now.value)
 const schedule = computed(() => props.preview?.schedule ?? props.appointment?.schedule ?? null)
 
@@ -55,7 +63,7 @@ watch(() => props.preview?.previewToken, () => {
 
 function confirmAppointment() {
   const preview = props.preview
-  if (!preview || props.loading || submitting.value || expired.value) return
+  if (!preview || props.disabled || props.loading || submitting.value || expired.value) return
   if (!idempotencyKey.value) idempotencyKey.value = crypto.randomUUID()
   submitting.value = true
   try {
@@ -73,9 +81,9 @@ function confirmAppointment() {
     <p class="appointment-number">{{ appointment.appointmentNo }}</p>
     <dl class="appointment-details">
       <div><dt>预约编号</dt><dd>{{ appointment.appointmentNo }}</dd></div>
-      <div><dt>就诊时间</dt><dd>{{ appointment.startsAt }}</dd></div>
+      <div v-if="schedule?.departmentName"><dt>就诊科室</dt><dd>{{ schedule.departmentName }}</dd></div>
       <div><dt>门诊时段</dt><dd>{{ schedule?.workDate }} {{ schedule?.startTime }} - {{ schedule?.endTime }}</dd></div>
-      <div><dt>医生</dt><dd>医生 #{{ schedule?.doctorId }}</dd></div>
+      <div><dt>医生</dt><dd>{{ doctor }}</dd></div>
       <div><dt>状态</dt><dd>已确认</dd></div>
     </dl>
     <p class="result-note">预约已写入您的预约记录。请按就诊时间提前到院，无需在线支付。</p>
@@ -94,24 +102,25 @@ function confirmAppointment() {
     <dl class="appointment-details">
       <div><dt>就诊日期</dt><dd>{{ preview.schedule.workDate }}</dd></div>
       <div><dt>就诊时段</dt><dd>{{ preview.schedule.startTime }} - {{ preview.schedule.endTime }}</dd></div>
-      <div><dt>医生</dt><dd>医生 #{{ preview.schedule.doctorId }}</dd></div>
-      <div><dt>排班</dt><dd>排班 #{{ preview.schedule.id }}</dd></div>
+      <div><dt>医生</dt><dd>{{ doctor }}</dd></div>
+      <div v-if="schedule?.departmentName"><dt>就诊科室</dt><dd>{{ schedule.departmentName }}</dd></div>
       <div><dt>号源</dt><dd>已预约 {{ preview.schedule.bookedCount }} / {{ preview.schedule.capacity }}</dd></div>
-      <div><dt>患者</dt><dd>{{ preview.patientId }}</dd></div>
-      <div><dt>草案有效期</dt><dd>{{ preview.expiresAt }}</dd></div>
+      <div><dt>请在此时间前确认</dt><dd>{{ deadline }}（院方时间）</dd></div>
     </dl>
 
-    <p v-if="expired" class="expired-note" role="alert">预览已过期，请重新选择号源。</p>
+    <p v-if="expired" class="expired-note" role="alert">预览已过期。可重新核对该时段余号。</p>
     <p v-if="error" class="booking-error" role="alert">{{ error }}</p>
     <button
       class="confirm-button"
       type="button"
-      :disabled="loading || submitting || expired"
+      :disabled="disabled || loading || submitting || expired"
       @click="confirmAppointment"
     >
       {{ loading || submitting ? '正在提交预约…' : '确认并提交预约' }}
     </button>
-    <p class="confirmation-note">提交使用服务器签发的预览令牌；本页面不收取费用。</p>
+    <button v-if="expired" class="confirm-button" type="button" :disabled="disabled || loading"
+      @click="emit('renew', preview.schedule)">重新预览该时段</button>
+    <p class="confirmation-note">确认前不占号，本页面不收取费用。</p>
   </section>
 </template>
 
@@ -134,8 +143,8 @@ function confirmAppointment() {
 
 .booking-eyebrow {
   margin: 0 0 4px;
-  color: #1f6feb;
-  font-size: 10px;
+  color: #087e78;
+  font-size: 14px;
   font-weight: 600;
   letter-spacing: .08em;
 }
@@ -158,7 +167,7 @@ h3 {
   border-radius: 10px;
   background: #fff3d6;
   color: #946200;
-  font-size: 10px;
+  font-size: 14px;
   white-space: nowrap;
 }
 
@@ -168,7 +177,7 @@ h3 {
 .expired-note,
 .booking-error {
   margin: 0;
-  font-size: 11px;
+  font-size: 14px;
   line-height: 1.6;
 }
 
@@ -197,25 +206,25 @@ h3 {
 dt {
   flex: 0 0 auto;
   color: #667085;
-  font-size: 11px;
+  font-size: 14px;
 }
 
 dd {
   min-width: 0;
   margin: 0;
   color: #25324a;
-  font-size: 11px;
+  font-size: 14px;
   text-align: right;
   overflow-wrap: anywhere;
 }
 
 .confirm-button {
   min-height: 38px;
-  border: 1px solid #1f6feb;
+  border: 1px solid #087e78;
   border-radius: 6px;
-  background: #1f6feb;
+  background: #087e78;
   color: #fff;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   cursor: pointer;
 }

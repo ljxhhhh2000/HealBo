@@ -4,6 +4,9 @@ export type ScheduleStatus = 'OPEN' | 'FULL' | 'CLOSED'
 export interface BookingSchedule {
   id: number
   doctorId: number
+  doctorName?: string
+  departmentName?: string
+  doctorTitle?: string
   workDate: string
   startTime: string
   endTime: string

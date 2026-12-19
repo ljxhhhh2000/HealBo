@@ -176,7 +176,7 @@ for (const scenario of [
         await expect(page).toHaveURL(/\/admin\/accounts$/)
         await expect(new AdminPage(page).heading).toBeVisible()
       } else {
-        await expect(page).toHaveURL(/\/$/)
+        await expect(page).toHaveURL(/\/chat$/)
         await expect(new WorkspacePage(page).patient).toBeVisible()
       }
       await current(page, { id: account.id, role: scenario.role })

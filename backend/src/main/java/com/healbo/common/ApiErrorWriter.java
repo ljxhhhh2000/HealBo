@@ -37,7 +37,9 @@ public class ApiErrorWriter implements AuthenticationEntryPoint, AccessDeniedHan
     ) {
         String traceId = request.getHeader(TRACE_HEADER);
         if (traceId == null || traceId.isBlank()) {
-            traceId = UUID.randomUUID().toString();
+            traceId = request.getAttribute(TRACE_HEADER) instanceof String existing
+                ? existing : UUID.randomUUID().toString();
+            request.setAttribute(TRACE_HEADER, traceId);
         }
         return new ApiError(code, message, traceId, java.time.Instant.now(), fieldErrors);
     }

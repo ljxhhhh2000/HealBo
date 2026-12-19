@@ -28,7 +28,13 @@ public class AppointmentController {
     private final AppointmentService appointments;
     private final CancellationService cancellations;
 
-    public AppointmentController(AppointmentService appointments, CancellationService cancellations) {
+    private final org.springframework.context.ApplicationEventPublisher events;
+
+    public record ConfirmedFromChat(String conversationId, AppointmentView appointment) {}
+
+    public AppointmentController(AppointmentService appointments, CancellationService cancellations,
+            org.springframework.context.ApplicationEventPublisher events) {
+        this.events = events;
         this.appointments = appointments;
         this.cancellations = cancellations;
     }
@@ -49,9 +55,13 @@ public class AppointmentController {
             Authentication authentication,
             HttpServletRequest servletRequest
     ) {
-        return appointments.create(
+        var confirmed = appointments.create(
             currentUserId(authentication), request.previewToken(), idempotencyKey,
             traceId(servletRequest));
+        if (request.conversationId() != null && !request.conversationId().isBlank()) {
+            events.publishEvent(new ConfirmedFromChat(request.conversationId(), confirmed));
+        }
+        return confirmed;
     }
 
     @GetMapping("/me/appointments")
@@ -83,7 +93,8 @@ public class AppointmentController {
     private static String traceId(HttpServletRequest request) {
         String traceId = request.getHeader(ApiErrorWriter.TRACE_HEADER);
         if (traceId == null || traceId.isBlank()) {
-            return UUID.randomUUID().toString();
+            traceId = UUID.randomUUID().toString();
+            request.setAttribute(ApiErrorWriter.TRACE_HEADER, traceId);
         }
         if (traceId.length() > 100) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "追踪 ID 不能超过 100 个字符");

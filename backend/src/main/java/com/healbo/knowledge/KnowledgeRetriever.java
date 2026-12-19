@@ -103,12 +103,13 @@ public class KnowledgeRetriever implements ContentRetriever {
             .toList();
         Map<Long, KnowledgeDocument> documentsById = documents.findAllById(documentIds).stream()
             .collect(Collectors.toMap(KnowledgeDocument::getId, Function.identity()));
-        Map<String, KnowledgeDocument> currentApprovedBySource = new HashMap<>();
+        record Scope(Long department, String name) {}
+        Map<Scope, KnowledgeDocument> currentApprovedBySource = new HashMap<>();
         for (KnowledgeDocument document : documentsById.values()) {
             if (document.getStatus() != KnowledgeStatus.APPROVED) {
                 continue;
             }
-            currentApprovedBySource.merge(document.getSourceName(), document, (existing, candidate) ->
+            currentApprovedBySource.merge(new Scope(document.getDepartmentId(), document.getSourceName()), document, (existing, candidate) ->
                 candidate.getVersion() > existing.getVersion()
                     || (candidate.getVersion() == existing.getVersion()
                     && candidate.getId() > existing.getId()) ? candidate : existing);
@@ -122,7 +123,7 @@ public class KnowledgeRetriever implements ContentRetriever {
             }
             KnowledgeDocument document = documentsById.get(chunk.getDocumentId());
             if (document == null || document.getStatus() != KnowledgeStatus.APPROVED
-                || !document.getId().equals(currentApprovedBySource.get(document.getSourceName()).getId())) {
+                || !document.getId().equals(currentApprovedBySource.get(new Scope(document.getDepartmentId(), document.getSourceName())).getId())) {
                 continue;
             }
             Map<String, String> metadata = new java.util.HashMap<>();

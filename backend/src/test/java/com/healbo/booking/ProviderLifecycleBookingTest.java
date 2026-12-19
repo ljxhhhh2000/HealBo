@@ -90,7 +90,7 @@ class ProviderLifecycleBookingTest {
         PreviewTokenPayload preview = new PreviewTokenPayload(
             "p1", 30L, Instant.parse("2026-11-24T10:10:00Z"));
         IdempotencyRecord record = new IdempotencyRecord(
-            "p1", "key-1", HashUtils.sha256("p1:token"));
+            "p1", "key-1", HashUtils.sha256("CREATE:p1:token"));
         when(tokens.parse("token")).thenReturn(preview);
         when(idempotency.findByUserIdAndIdempotencyKey("p1", "key-1"))
             .thenReturn(Optional.of(record));

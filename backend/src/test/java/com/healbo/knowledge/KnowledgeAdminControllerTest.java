@@ -148,7 +148,7 @@ class KnowledgeAdminControllerTest {
     @Test
     @WithMockUser(roles = "ADMIN")
     void secondUploadOfSameSourceFilenameUsesVersionTwo() throws Exception {
-        when(documents.findFirstBySourceNameOrderByVersionDesc("rules.md"))
+        when(documents.findFirstBySourceNameAndDepartmentIdOrderByVersionDesc("rules.md", null))
             .thenReturn(Optional.of(document(1L)));
         when(documents.save(any(KnowledgeDocument.class))).thenAnswer(invocation -> {
             KnowledgeDocument document = invocation.getArgument(0);
@@ -246,7 +246,7 @@ class KnowledgeAdminControllerTest {
     @Test
     @WithMockUser(roles = "ADMIN")
     void uploadInitialRepositoryFailureReturnsStable503() throws Exception {
-        when(documents.findFirstBySourceNameOrderByVersionDesc("rules.md"))
+        when(documents.findFirstBySourceNameAndDepartmentIdOrderByVersionDesc("rules.md", null))
             .thenThrow(new IllegalStateException("database down"));
         MockMultipartFile file = new MockMultipartFile(
             "file", "rules.md", "text/markdown", "content".getBytes(StandardCharsets.UTF_8));

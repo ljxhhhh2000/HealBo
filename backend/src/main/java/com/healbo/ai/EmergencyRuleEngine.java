@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class EmergencyRuleEngine {
-    public static final String VERSION = "1.1";
+    public static final String VERSION = "1.2";
     private static final String EMERGENCY_MESSAGE =
         "检测到可能危及生命的症状，请立即拨打 120 或前往急诊，不要继续自助挂号。";
     private static final EmergencyRule EMERGENCY = new EmergencyRule(true, EMERGENCY_MESSAGE);
@@ -102,6 +102,11 @@ public class EmergencyRuleEngine {
             + "(?:not|never|hasnot|hasnt|havenot|havent|doesnot|doesnt|didnot|didnt|isnt|arent|wasnt|werent|cannot|cant|couldnt|wont|willnot)"
             + "(?:yet|been|be)?(?:fully|completely)?(?:stopped|controlled|resolved|recovered)|"
             + "(?:still|currently)(?:has|have|is)?(?:not|never)$");
+    // A time of onset does not imply resolution. Keep this separate from recurrence
+    // so that it cannot override an explicit denial or a later recovery.
+    private static final Pattern ONGOING = Pattern.compile(
+        "(?:至今|到现在|一直|仍然|尚|仍|还|依旧|持续)(?:未|没|没有|不|无法|不能|在|持续|处于|有|是|醒不过来)"
+            + "|持续至今|一直持续|未醒|未苏醒|未缓解|未恢复|未停止|still|ongoing");
     private static final Pattern CURRENT_AGAIN = Pattern.compile(
         "又|再次|重新|现在仍|目前仍|依旧|仍然|again|still|recurred|returned");
     private static final Pattern DIRECT_NEGATION = Pattern.compile(
@@ -161,7 +166,10 @@ public class EmergencyRuleEngine {
                 boolean currentAgain = CURRENT_AGAIN.matcher(clause).find();
                 boolean resolved = RESOLVED.matcher(clause).find()
                     && !NEGATED_RESOLUTION.matcher(clause).find();
-                if ((currentAgain || (!HISTORY.matcher(clause).find() && !resolved))
+                boolean ongoing = ONGOING.matcher(clause).find()
+                    || (index + 1 < rawClauses.size()
+                        && ONGOING.matcher(compact(rawClauses.get(index + 1))).lookingAt());
+                if ((currentAgain || ((!HISTORY.matcher(clause).find() || ongoing) && !resolved))
                     && !containsOnlyNegatedEmergencyMatches(clause, coordinatedDenial)) {
                     current.add(clause);
                 }

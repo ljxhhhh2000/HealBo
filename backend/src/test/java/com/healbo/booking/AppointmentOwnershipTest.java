@@ -15,7 +15,7 @@ class AppointmentOwnershipTest {
         IdempotencyRepository idempotency = mock(IdempotencyRepository.class);
         AuditService audit = mock(AuditService.class);
         IdempotencyRecord record = new IdempotencyRecord(
-            "patient-current", "key-1", HashUtils.sha256("patient-current:1"));
+            "patient-current", "key-1", HashUtils.sha256("CANCEL:patient-current:1"));
         when(idempotency.findByUserIdAndIdempotencyKey("patient-current", "key-1"))
             .thenReturn(Optional.of(record));
         when(appointments.lockByIdAndPatientId(1L, "patient-current"))

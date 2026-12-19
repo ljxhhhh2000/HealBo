@@ -99,6 +99,25 @@ class KnowledgeIndexServiceIntegrationTest {
     }
 
     @Test
+    void sameFilenameHasIndependentVersionsAndApprovalPerDepartment() {
+        jdbc.update("INSERT INTO department (name) VALUES ('scope test')");
+        Long department = jdbc.queryForObject("SELECT id FROM department WHERE name = 'scope test'", Long.class);
+        KnowledgeDocument general = documents.saveAndFlush(new KnowledgeDocument(
+            "通用", "guide.md", "通用内容", "admin01", 1));
+        KnowledgeDocument scoped = documents.saveAndFlush(new KnowledgeDocument(
+            "专科", "guide.md", "科室内容", "admin01", 1, department));
+
+        service.approveAndIndex(general.getId());
+        service.approveAndIndex(scoped.getId());
+
+        assertThat(documents.findFirstBySourceNameAndDepartmentIdOrderByVersionDesc("guide.md", null)
+            .orElseThrow().getId()).isEqualTo(general.getId());
+        assertThat(documents.findAllProjectedByOrderByCreatedAtDescIdDesc())
+            .extracting(KnowledgeSummary::status)
+            .containsExactly(KnowledgeStatus.APPROVED, KnowledgeStatus.APPROVED);
+    }
+
+    @Test
     void newApprovedVersionArchivesPreviousVersionInRealMysql() {
         KnowledgeDocument first = documents.saveAndFlush(new KnowledgeDocument(
             "挂号规则", "versioned.md", "第一版规则", "admin01", 1));

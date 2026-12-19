@@ -1,6 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore, type CurrentUser } from '../stores/auth'
-import { api } from '../api/http'
+import { api, ApiFailure } from '../api/http'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -23,9 +23,14 @@ const router = createRouter({
         },
         {
           path: '',
-          name: 'dashboard',
-          component: () => import('../views/DashboardView.vue'),
-          meta: { title: '智能咨询' }
+          redirect: '/chat'
+        },
+        {
+          path: 'booking',
+          name: 'booking',
+          component: () => import('../views/ChatWorkspaceView.vue'),
+          props: { standalone: true },
+          meta: { title: '预约挂号' }
         },
         {
           path: 'chat',
@@ -83,6 +88,8 @@ const router = createRouter({
         }
       ]
     },
+    { path: '/unavailable', name: 'unavailable', component: () => import('../views/UnavailableView.vue'),
+      meta: { public: true, title: '连接暂不可用' } },
     { path: '/:pathMatch(.*)*', redirect: '/' }
   ]
 })
@@ -96,7 +103,10 @@ router.beforeEach(async (to) => {
   try {
     auth.user = await api<CurrentUser>('/me', { headers: { 'X-User-Action': '1' } })
     auth.authenticated = true
-  } catch {
+  } catch (error) {
+    if (!(error instanceof ApiFailure) || error.status !== 401) {
+      return { name: 'unavailable', query: { redirect: to.fullPath } }
+    }
     auth.$reset()
     return { name: 'login', query: { redirect: to.fullPath } }
   }
@@ -105,7 +115,7 @@ router.beforeEach(async (to) => {
     return { name: 'admin-accounts' }
   }
   if (to.meta.requiresAdmin === true && !auth.user?.roles.includes('ADMIN')) {
-    return { name: 'dashboard' }
+    return { name: 'chat' }
   }
 
   return true

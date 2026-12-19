@@ -51,11 +51,30 @@ const statusType = {
 async function loadDocuments() {
   loading.value = true
   try {
-    documents.value = await listKnowledgeDocuments()
+    documents.value = await listKnowledgeDocuments(true)
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '知识文档加载失败'
   } finally {
     loading.value = false
+  }
+}
+
+const previewLoading = reactive(new Set<number>())
+const previewFailed = reactive(new Set<number>())
+
+async function loadPreview(row: KnowledgeDocument, expanded?: KnowledgeDocument[] | boolean) {
+  if (expanded === false || (Array.isArray(expanded) && !expanded.includes(row))) return
+  if (row.content != null || previewLoading.has(row.id)) return
+  previewFailed.delete(row.id)
+  previewLoading.add(row.id)
+  try {
+    const detail = await api<KnowledgeDocument>(`/admin/knowledge/${row.id}`)
+    const current = documents.value.find(item => item.id === row.id)
+    if (current) current.content = detail.content
+  } catch {
+    previewFailed.add(row.id)
+  } finally {
+    previewLoading.delete(row.id)
   }
 }
 
@@ -103,11 +122,15 @@ async function submitUpload() {
 }
 
 async function approve(document: KnowledgeDocument) {
+  const previous = documents.value.find(item => item.sourceName === document.sourceName &&
+    item.departmentId === document.departmentId && item.status === 'APPROVED')
+  if (previous && !window.confirm(`审核后将归档${departmentName(document.departmentId)}的《${previous.title}》第 ${previous.version} 版，确认继续？`)) return
   actionLoading.value = document.id
   errorMessage.value = ''
   try {
     const approved = await approveKnowledge(document.id)
     documents.value = documents.value.map((item) => item.id === approved.id ? approved : item)
+    await loadDocuments()
     delete indexErrors.value[document.id]
     ElMessage.success('资料已审核并完成索引')
   } catch (error) {
@@ -202,7 +225,7 @@ onMounted(() => {
             :on-remove="() => { file = null }"
           >
             <el-button>选择文件</el-button>
-            <template #tip><span class="upload-tip">仅支持 UTF-8 .md / .txt；上传后默认为草稿。</span></template>
+            <template #tip><span class="upload-tip">仅支持 UTF-8 .md / .txt；同一科室内同名文件按版本管理，审核新版本将替换旧版。</span></template>
           </el-upload>
         </el-form-item>
         <el-button type="primary" native-type="submit" :loading="uploading">上传为草稿</el-button>
@@ -213,9 +236,12 @@ onMounted(() => {
       <template #header>
         <div class="card-heading"><strong>资料与索引状态</strong><span>共 {{ documents.length }} 份资料</span></div>
       </template>
-      <el-table v-loading="loading" :data="documents" empty-text="暂无知识资料" stripe row-key="id">
+      <el-table v-loading="loading" :data="documents" empty-text="暂无知识资料" stripe row-key="id" @expand-change="loadPreview">
         <el-table-column type="expand">
-          <template #default="{ row }"><pre class="document-preview">{{ row.content }}</pre></template>
+          <template #default="{ row }">
+            <el-button v-if="previewFailed.has(row.id)" @click="loadPreview(row as KnowledgeDocument)">正文加载失败，重试</el-button>
+            <pre v-else class="document-preview">{{ row.content ?? '正在加载正文…' }}</pre>
+          </template>
         </el-table-column>
         <el-table-column prop="title" label="标题" min-width="170" show-overflow-tooltip />
         <el-table-column prop="sourceName" label="文件" min-width="140" show-overflow-tooltip />

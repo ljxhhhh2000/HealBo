@@ -140,7 +140,7 @@ describe('AppointmentsView', () => {
     expect(cancelAppointment).toHaveBeenCalledWith(1, expect.stringMatching(/^[0-9a-f-]{36}$/))
     expect(listAppointments).toHaveBeenCalledTimes(2)
     expect(wrapper.text()).toContain('已取消预约')
-    expect(wrapper.get('[aria-labelledby="upcoming-title"]').text()).not.toContain('HB20261126SYNTHETIC1')
+    expect(wrapper.find('[aria-labelledby="upcoming-title"]').exists()).toBe(false)
     expect(wrapper.findAll('button').filter((button) => button.text().includes('取消预约'))).toHaveLength(0)
   })
 
@@ -168,7 +168,7 @@ describe('AppointmentsView', () => {
     const wrapper = mountView()
     await rendered()
 
-    expect(wrapper.get('[aria-labelledby="upcoming-title"]').text()).not.toContain('HB20261126SYNTHETIC1')
+    expect(wrapper.find('[aria-labelledby="upcoming-title"]').exists()).toBe(false)
     expect(wrapper.get('[aria-labelledby="historical-title"]').text()).toContain('HB20261126SYNTHETIC1')
     expect(wrapper.findAll('button').filter((button) => button.text().includes('取消预约'))).toHaveLength(0)
   })
@@ -188,7 +188,7 @@ describe('AppointmentsView', () => {
     vi.advanceTimersByTime(30_000)
     await nextTick()
 
-    expect(wrapper.get('[aria-labelledby="upcoming-title"]').text()).not.toContain('HB20261126SYNTHETIC1')
+    expect(wrapper.find('[aria-labelledby="upcoming-title"]').exists()).toBe(false)
     expect(wrapper.get('[aria-labelledby="historical-title"]').text()).toContain('HB20261126SYNTHETIC1')
     const confirmButton = buttonByName(wrapper, '确认取消预约')
     expect(confirmButton.attributes('disabled')).toBeDefined()

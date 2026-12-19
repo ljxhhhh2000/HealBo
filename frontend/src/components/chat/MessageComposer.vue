@@ -17,10 +17,11 @@ const emit = defineEmits<{
 const textarea = ref<InstanceType<typeof ElInput>>()
 const canSubmit = computed(() => !props.disabled && !props.sending && props.modelValue.trim().length > 0)
 
+defineExpose({ focus: () => textarea.value?.focus?.() })
 function submit() {
   if (!canSubmit.value) return
   emit('submit')
-  textarea.value?.focus()
+  textarea.value?.focus?.()
 }
 
 function handleKeydown(event: Event | KeyboardEvent) {
@@ -43,13 +44,13 @@ function handleKeydown(event: Event | KeyboardEvent) {
       maxlength="4000"
       show-word-limit
       resize="none"
-      placeholder="描述您的症状或健康问题，Enter 发送，Shift + Enter 换行"
+      placeholder="描述您的问题，Enter 发送，Shift + Enter 换行"
       aria-label="消息内容"
       @update:model-value="emit('update:modelValue', $event)"
       @keydown="handleKeydown"
     />
     <div class="composer-footer">
-      <p>AI 回复仅供就医参考，不能替代医生诊断。请勿填写真实患者信息。</p>
+      <p>AI 回复仅供参考，不能替代医生诊断。请勿输入个人身份信息。</p>
       <el-button type="primary" native-type="submit" :disabled="!canSubmit" :loading="sending">
         {{ sending ? '发送中' : '发送' }}
       </el-button>
@@ -59,8 +60,9 @@ function handleKeydown(event: Event | KeyboardEvent) {
 
 <style scoped>
 .message-composer {
-  padding: 16px 24px 20px;
-  border-top: 1px solid #e4e9f2;
+  width:min(100%, 870px);
+  margin:0 auto;
+  padding:12px clamp(14px, 2.4vw, 32px) 20px;
   background: #fff;
 }
 
@@ -74,13 +76,19 @@ function handleKeydown(event: Event | KeyboardEvent) {
 
 .composer-footer p {
   margin: 0;
-  color: #98a2b3;
+  color: #5e7281;
   font-size: 12px;
   line-height: 1.5;
 }
 
 :deep(.el-textarea__inner) {
-  border-radius: 10px;
-  padding: 12px 14px;
+  border-radius: 16px;
+  font-size:16px;
+  line-height:1.6;
+  padding: 14px 18px 22px;
+  box-shadow:0 0 0 1px #bed5d6 inset,0 5px 22px #1d62660c;
+}
+:deep(.el-textarea__inner:focus) {
+  box-shadow:0 0 0 2px #12847b inset;
 }
 </style>

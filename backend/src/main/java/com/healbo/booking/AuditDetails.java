@@ -40,6 +40,19 @@ public record AuditDetails(
         tokenUsage = tokenUsage == null || tokenUsage < 0 ? null : tokenUsage;
     }
 
+    public static AuditDetails failure(RuntimeException error) {
+        return reason(error instanceof org.springframework.web.server.ResponseStatusException status
+                && status.getStatusCode().is4xxClientError()
+            ? "HTTP_" + status.getStatusCode().value()
+            : error.getClass().getSimpleName().toUpperCase(java.util.Locale.ROOT));
+    }
+
+    public static AuditDetails reason(String reason) { return schedule(reason, null); }
+
+    public static AuditDetails schedule(String reason, Long scheduleId) {
+        return new AuditDetails(null, null, null, null, null, null, reason, null, null, null, scheduleId);
+    }
+
     public static AuditDetails empty() {
         return new AuditDetails(null, null, null, null, null, null, null, null, null, null, null);
     }

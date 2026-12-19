@@ -266,7 +266,7 @@ class ScheduleControllerTest {
     @WithMockUser(roles = "ADMIN")
     void adminCreatesScheduleAndReturnsCreatedView() throws Exception {
         LocalDate date = LocalDate.now(clock).plusDays(1);
-        when(doctors.findById(7L)).thenReturn(Optional.of(doctor(7L, true)));
+        when(doctors.lockForScheduling(7L)).thenReturn(Optional.of(doctor(7L, true)));
         when(schedules.save(any(DoctorSchedule.class))).thenAnswer(invocation -> {
             DoctorSchedule schedule = invocation.getArgument(0);
             ReflectionTestUtils.setField(schedule, "id", 40L);
@@ -296,7 +296,7 @@ class ScheduleControllerTest {
     @WithMockUser(roles = "ADMIN")
     void adminCreatesClinicTodayThroughoutFirstEightClinicHours(String instant) throws Exception {
         when(clock.instant()).thenReturn(Instant.parse(instant));
-        when(doctors.findById(7L)).thenReturn(Optional.of(doctor(7L, true)));
+        when(doctors.lockForScheduling(7L)).thenReturn(Optional.of(doctor(7L, true)));
         when(schedules.save(any(DoctorSchedule.class))).thenAnswer(invocation -> {
             DoctorSchedule schedule = invocation.getArgument(0);
             ReflectionTestUtils.setField(schedule, "id", 40L);
@@ -320,7 +320,7 @@ class ScheduleControllerTest {
     @WithMockUser(roles = "ADMIN")
     void createRejectsUtcTodayWhenItIsThePreviousClinicDay(String instant) throws Exception {
         when(clock.instant()).thenReturn(Instant.parse(instant));
-        when(doctors.findById(7L)).thenReturn(Optional.of(doctor(7L, true)));
+        when(doctors.lockForScheduling(7L)).thenReturn(Optional.of(doctor(7L, true)));
 
         mvc.perform(post("/api/admin/schedules")
                 .with(csrf())
@@ -349,7 +349,7 @@ class ScheduleControllerTest {
     @Test
     @WithMockUser(roles = "ADMIN")
     void createRejectsMissingDoctor() throws Exception {
-        when(doctors.findById(404L)).thenReturn(Optional.empty());
+        when(doctors.lockForScheduling(404L)).thenReturn(Optional.empty());
 
         mvc.perform(post("/api/admin/schedules")
                 .with(csrf())
@@ -366,7 +366,7 @@ class ScheduleControllerTest {
     @Test
     @WithMockUser(roles = "ADMIN")
     void createRejectsInactiveDoctor() throws Exception {
-        when(doctors.findById(7L)).thenReturn(Optional.of(doctor(7L, false)));
+        when(doctors.lockForScheduling(7L)).thenReturn(Optional.of(doctor(7L, false)));
 
         mvc.perform(post("/api/admin/schedules")
                 .with(csrf())
@@ -383,7 +383,7 @@ class ScheduleControllerTest {
     @Test
     @WithMockUser(roles = "ADMIN")
     void createRejectsPastDateAndNonIncreasingTimeRange() throws Exception {
-        when(doctors.findById(7L)).thenReturn(Optional.of(doctor(7L, true)));
+        when(doctors.lockForScheduling(7L)).thenReturn(Optional.of(doctor(7L, true)));
 
         mvc.perform(post("/api/admin/schedules")
                 .with(csrf())
@@ -420,7 +420,7 @@ class ScheduleControllerTest {
     @WithMockUser(roles = "ADMIN")
     void duplicateScheduleReturnsStableConflictError() throws Exception {
         LocalDate date = LocalDate.now(clock).plusDays(1);
-        when(doctors.findById(7L)).thenReturn(Optional.of(doctor(7L, true)));
+        when(doctors.lockForScheduling(7L)).thenReturn(Optional.of(doctor(7L, true)));
         when(schedules.existsByDoctorIdAndWorkDateAndStartTime(
             7L, date, LocalTime.of(9, 0))).thenReturn(true);
 
@@ -443,7 +443,7 @@ class ScheduleControllerTest {
     @WithMockUser(roles = "ADMIN")
     void duplicateInsertRaceReturnsConflict() throws Exception {
         LocalDate date = LocalDate.now(clock).plusDays(1);
-        when(doctors.findById(7L)).thenReturn(Optional.of(doctor(7L, true)));
+        when(doctors.lockForScheduling(7L)).thenReturn(Optional.of(doctor(7L, true)));
         when(schedules.save(any(DoctorSchedule.class)))
             .thenThrow(new DataIntegrityViolationException("uk_schedule_doctor_start"));
 

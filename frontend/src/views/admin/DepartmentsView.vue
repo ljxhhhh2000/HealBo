@@ -71,13 +71,15 @@ async function createDepartment() {
 }
 
 async function deactivateDepartment(department: Department) {
+  const action = department.active ? '停用' : '启用'
+  if (!window.confirm('确认' + action + '科室“' + department.name + '”？已有预约记录将保留。')) return
   deactivatingId.value = department.id
   errorMessage.value = ''
   try {
-    const updated = await api<Department>(`/admin/departments/${department.id}/deactivate`, { method: 'POST' })
+    const updated = await api<Department>(`/admin/departments/${department.id}/${department.active ? 'deactivate' : 'activate'}`, { method: 'POST' })
     const index = departments.value.findIndex((item) => item.id === updated.id)
     if (index >= 0) departments.value[index] = updated
-    ElMessage.success('科室已停用，已有确认预约仍保留')
+    ElMessage.success('科室已' + action + '，已有确认预约仍保留')
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '科室停用失败，请稍后重试'
   } finally {
@@ -163,12 +165,12 @@ onMounted(loadDepartments)
         <el-table-column label="操作" width="110">
           <template #default="{ row }">
             <el-button
-              v-if="row.active"
+              :disabled="deactivatingId !== null"
               size="small"
               :loading="deactivatingId === row.id"
               @click="deactivateDepartment(row as Department)"
             >
-              停用
+              {{ row.active ? '停用' : '启用' }}
             </el-button>
           </template>
         </el-table-column>

@@ -82,6 +82,25 @@ class AppointmentServiceTest {
     }
 
     @Test
+    void rejectsNewHoldAfterSlotLockWithoutConsumingCapacity() {
+        stubActiveProviders();
+        DoctorSchedule schedule = schedule();
+        stubProcessingRecord();
+        when(tokens.parse("token")).thenReturn(PREVIEW);
+        when(schedules.lockById(1L)).thenReturn(Optional.of(schedule));
+        when(safety.blockedAtCommit("p1")).thenReturn(true);
+
+        assertThatThrownBy(() -> service.create("p1", "token", "key-1", "trace-1"))
+            .isInstanceOf(AppointmentService.EmergencyCareRequiredException.class);
+        var order = org.mockito.Mockito.inOrder(safety, schedules);
+        order.verify(safety).isEmergencyBlocked("p1");
+        order.verify(schedules).lockById(1L);
+        order.verify(safety).blockedAtCommit("p1");
+        verify(appointments, never()).saveAndFlush(any());
+        assertThat(schedule.getBookedCount()).isZero();
+    }
+
+    @Test
     void createsAppointmentAndCompletesIdempotencyAndAuditAtomically() {
         stubActiveProviders();
         DoctorSchedule schedule = schedule();
@@ -122,7 +141,7 @@ class AppointmentServiceTest {
         order.verify(idempotency).findCompletedByUserIdAndIdempotencyKey("p1", "key-1");
         order.verify(safety).isEmergencyBlocked("p1");
         order.verify(idempotency).insertIfAbsent("p1", "key-1",
-            "a5508ca9ea6e9113613ee09d276dbbc9a3e201bba4914d9b0cca3a8fb057ce9e");
+            HashUtils.sha256("CREATE:p1:token"));
         order.verify(idempotency).findByUserIdAndIdempotencyKey("p1", "key-1");
         order.verify(schedules).lockById(1L);
         order.verify(appointments).findByActiveBookingKey("p1:1");
@@ -140,7 +159,7 @@ class AppointmentServiceTest {
             Instant.parse("2026-11-25T02:00:00Z"),
             AppointmentStatus.CONFIRMED, Instant.parse("2026-11-24T01:00:00Z"), null);
         IdempotencyRecord record = new IdempotencyRecord("p1", "key-1",
-            HashUtils.sha256("p1:token"));
+            HashUtils.sha256("CREATE:p1:token"));
         record.complete(42L, JsonUtils.write(original));
         when(idempotency.findCompletedByUserIdAndIdempotencyKey("p1", "key-1"))
             .thenReturn(Optional.of(record));
@@ -376,7 +395,7 @@ class AppointmentServiceTest {
 
     private IdempotencyRecord stubProcessingRecord() {
         IdempotencyRecord record = new IdempotencyRecord(
-            "p1", "key-1", HashUtils.sha256("p1:token"));
+            "p1", "key-1", HashUtils.sha256("CREATE:p1:token"));
         when(idempotency.findByUserIdAndIdempotencyKey("p1", "key-1"))
             .thenReturn(Optional.of(record));
         return record;

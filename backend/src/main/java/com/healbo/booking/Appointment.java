@@ -95,6 +95,23 @@ public class Appointment {
         return new Appointment(patientId, schedule, activeBookingKey);
     }
 
+    @Column(name = "doctor_name", length = 100)
+    private String doctorName;
+    @Column(name = "doctor_title", length = 100)
+    private String doctorTitle;
+    @Column(name = "department_name", length = 100)
+    private String departmentName;
+
+    void rememberProvider(ScheduleView view) {
+        doctorName = view.doctorName();
+        doctorTitle = view.doctorTitle();
+        departmentName = view.departmentName();
+    }
+
+    ScheduleView scheduleView(DoctorSchedule schedule) {
+        return ScheduleView.from(schedule).withProvider(doctorName, doctorTitle, departmentName);
+    }
+
     public Long getId() { return id; }
     public String getAppointmentNo() { return appointmentNo; }
     public String getPatientId() { return patientId; }

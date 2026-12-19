@@ -5,6 +5,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import org.junit.jupiter.api.Test;
 
 class SensitiveDataSanitizerTest {
+    @org.junit.jupiter.api.Test
+    void removesLabelledNamesAndFormattedPhone() {
+        org.assertj.core.api.Assertions.assertThat(new SensitiveDataSanitizer()
+            .sanitize("姓名：张三，电话１３８ ００００-００００，咳嗽三天"))
+            .doesNotContain("张三", "138", "１３８").contains("咳嗽三天");
+    }
+
     private final SensitiveDataSanitizer sanitizer = new SensitiveDataSanitizer();
 
     @Test

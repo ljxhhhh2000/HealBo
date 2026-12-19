@@ -60,23 +60,25 @@ class HandoffTicketServiceTest {
     void resolvesOpenTicketAndRecordsResolutionTimestamp() {
         HandoffTicket ticket = new HandoffTicket("synthetic-patient", "c1", "STAFF_REQUEST");
         ReflectionTestUtils.setField(ticket, "id", 7L);
-        when(repository.findById(7L)).thenReturn(Optional.of(ticket));
+        when(repository.findLockedById(7L)).thenReturn(Optional.of(ticket));
         Instant before = Instant.now();
 
-        HandoffTicket resolved = service.resolve(7L);
+        HandoffTicket resolved = service.resolve(7L, "admin-a", HandoffTicket.Resolution.ANSWERED);
         Instant resolvedAt = resolved.getResolvedAt();
 
         assertThat(resolved.getStatus()).isEqualTo(HandoffTicket.Status.RESOLVED);
         assertThat(resolvedAt).isBetween(before, Instant.now());
-        assertThat(service.resolve(7L).getResolvedAt()).isEqualTo(resolvedAt);
+        assertThat(service.resolve(7L, "admin-b", HandoffTicket.Resolution.DUPLICATE).getResolvedAt()).isEqualTo(resolvedAt);
+        assertThat(resolved.getResolvedBy()).isEqualTo("admin-a");
+        assertThat(resolved.getResolution()).isEqualTo(HandoffTicket.Resolution.ANSWERED);
         verify(repository).save(ticket);
     }
 
     @Test
     void rejectsMissingTicketWithStableNotFoundMessage() {
-        when(repository.findById(99L)).thenReturn(Optional.empty());
+        when(repository.findLockedById(99L)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.resolve(99L))
+        assertThatThrownBy(() -> service.resolve(99L, "admin", null))
             .isInstanceOf(NoSuchElementException.class)
             .hasMessage("Handoff ticket not found");
     }

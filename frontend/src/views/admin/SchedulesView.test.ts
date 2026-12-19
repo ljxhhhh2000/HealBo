@@ -128,6 +128,7 @@ async function selectScheduleContext(wrapper: ReturnType<typeof mountView>) {
 
 describe('SchedulesView', () => {
   beforeEach(() => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
     vi.mocked(api).mockReset()
     vi.mocked(api).mockImplementation(async (path) => {
       if (path === '/admin/doctors') return [doctor]

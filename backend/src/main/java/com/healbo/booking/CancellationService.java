@@ -1,6 +1,5 @@
 package com.healbo.booking;
 
-import com.healbo.common.HashUtils;
 import com.healbo.common.JsonUtils;
 import java.time.Clock;
 import java.time.Instant;
@@ -46,8 +45,7 @@ public class CancellationService {
         } catch (RuntimeException exception) {
             audit.failureAfterRollbackWithTrace(traceId, patientId, "APPOINTMENT_CANCEL", "APPOINTMENT",
                 String.valueOf(appointmentId),
-                new AuditDetails(null, null, null, null, null, null,
-                    failureCode(exception), null, null, null, null));
+                AuditDetails.failure(exception));
             throw exception;
         }
     }
@@ -58,22 +56,16 @@ public class CancellationService {
             String idempotencyKey,
             String traceId
     ) {
-        String requestHash = HashUtils.sha256(patientId + ":" + appointmentId);
+        var claim = new BookingClaim("CANCEL", patientId, appointmentId.toString());
+        String requestHash = claim.hash();
         idempotencyRepository.insertIfAbsent(patientId, idempotencyKey, requestHash);
         IdempotencyRecord record = idempotencyRepository
             .findByUserIdAndIdempotencyKey(patientId, idempotencyKey)
             .orElseThrow(() -> new ResponseStatusException(
                 HttpStatus.SERVICE_UNAVAILABLE, "幂等请求记录暂时不可用"));
 
-        if (!record.getRequestHash().equals(requestHash)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "幂等键内容不一致");
-        }
-        if ("COMPLETED".equals(record.getStatus())) {
-            return JsonUtils.read(record.getResponseJson(), AppointmentView.class);
-        }
-        if (!"PROCESSING".equals(record.getStatus())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "幂等请求状态无效");
-        }
+        var replay = claim.replay(record);
+        if (replay != null) return replay;
 
         Appointment appointment = appointmentRepository
             .lockByIdAndPatientId(appointmentId, patientId)
@@ -118,15 +110,7 @@ public class CancellationService {
         idempotencyRepository.save(record);
         audit.successWithTrace(traceId, appointment.getPatientId(), "APPOINTMENT_CANCEL", "APPOINTMENT",
             appointment.getId().toString(),
-            new AuditDetails(null, null, null, null, null, null,
-                "CANCELLED", null, null, null, appointment.getScheduleId()));
+            AuditDetails.schedule("CANCELLED", appointment.getScheduleId()));
     }
 
-    private static String failureCode(RuntimeException exception) {
-        if (exception instanceof ResponseStatusException status
-                && status.getStatusCode().is4xxClientError()) {
-            return "HTTP_" + status.getStatusCode().value();
-        }
-        return exception.getClass().getSimpleName().toUpperCase(java.util.Locale.ROOT);
-    }
 }
